@@ -7,14 +7,14 @@ iPhone does not let any app watch the clipboard in the background. Clipstash sav
 - You open Clipstash, or switch back to it.
 - You open the Clipstash keyboard.
 - You share text, a link, or a picture into Clipstash.
-- You run the **Save Clipboard** shortcut from Back Tap, the Action Button, or Siri. That shortcut is meant to run without bringing Clipstash to the front.
+- You run a Shortcuts shortcut that opens `clipstash://save`. You can put that shortcut on Back Tap, the Action Button, or Siri. It opens Clipstash and saves what you copied.
 
 Tap a clip to copy it again. You can search, filter, pin, rename, and delete. Phone numbers can start a call, email addresses can start a message, addresses can open in Maps, and links can open in Safari.
 
 ## Download the app
 
 1. Open the [Releases page](https://github.com/jugaltaneja111/clipboard/releases).
-2. Open the latest release, named **Clipstash 1.0.0**.
+2. Open the latest release, named **Clipstash 1.0.1**.
 3. Under **Assets**, download **Clipstash.ipa**.
 
 That file is not signed with a paid Apple certificate. [Sideloadly](https://sideloadly.io) signs it with your Apple ID when you install it. You do not need a paid Apple Developer account.
@@ -71,13 +71,30 @@ That settings row appears only after Clipstash has tried to read the clipboard. 
 
 ## Save Clipboard shortcut
 
-Open Clipstash once so iPhone registers the shortcut. Then you can run **Save Clipboard** without opening the app:
+A free Apple ID install does not show Clipstash in the Shortcuts app list. Build this shortcut instead. It passes the copied text straight into Clipstash.
 
-- **Back Tap:** Settings → Accessibility → Touch → Back Tap → Double Tap or Triple Tap → Shortcuts → **Save Clipboard**.
-- **Action Button** (iPhone 15 Pro and newer): Settings → Action Button → swipe to Shortcut → choose **Save Clipboard**.
-- **Siri:** say “Save clipboard in Clipstash.”
+1. Open the **Shortcuts** app.
+2. Tap the **plus** button in the top corner.
+3. Tap **Add Action**. Search for **Get Clipboard** and tap it.
+4. Tap **Add Action** again. Search for **Open URLs**. On some iPhones the action is named **Open URL**. Tap it.
+5. Tap the URL field and type `clipstash://save?text=`
+6. Leave the cursor in that field. Tap **Clipboard** in the bar above the keyboard, so a Clipboard bubble is added after the equals sign. The URL is `clipstash://save?text=` plus that bubble.
+7. Tap **Done**. Name the shortcut **Save Clipboard**.
 
-If iPhone blocks the read, the shortcut says so. Set **Paste from Other Apps** to **Allow**, or open Clipstash and it will save whatever is copied.
+Attach it to Back Tap:
+
+1. Open **Settings**.
+2. Tap **Accessibility**, then **Touch**, then **Back Tap**.
+3. Tap **Double Tap** or **Triple Tap**.
+4. Under **Shortcuts**, tap **Save Clipboard**.
+
+Action Button, on iPhone 15 Pro and newer: Settings → Action Button → swipe to Shortcut → choose **Save Clipboard**.
+
+To use Siri, open the shortcut, tap the info button, and tap **Add to Siri**.
+
+Open Clipstash once after you install 1.0.1. It also tries to register a built-in Save Clipboard action under the bundle ID Sideloadly gave the app. If a Clipstash section later appears in Shortcuts, you can use that action too. The two-step shortcut above works even when that section never appears.
+
+If a picture is on the clipboard, this URL shortcut saves the text only. Open Clipstash, or open the Clipstash keyboard, to save the picture.
 
 ## Share sheet
 
@@ -108,6 +125,7 @@ Sideloadly can install the app, the keyboard, and the share sheet with a free Ap
 - **Maximum App ID limit.** Wait 7 days, or use a different Apple ID. Do not remove Clipstash’s extensions.
 - **The keyboard is missing.** Install again with **Remove Extensions** turned off, then add the keyboard in Settings.
 - **The keyboard says it needs Full Access.** Settings → General → Keyboard → Keyboards → Clipstash → Allow Full Access.
+- **Clipstash is not in the Shortcuts app.** That is expected with a free Apple ID. Use the two-step shortcut in the Save Clipboard section above.
 - **Nothing is saved when you open the app.** Settings → Clipstash → Paste from Other Apps → Allow.
 - **History disappeared after a refresh.** The bundle ID or the Apple ID changed, so iPhone installed a second copy. Use the original bundle ID and Apple ID next time.
 

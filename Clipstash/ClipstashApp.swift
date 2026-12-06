@@ -22,6 +22,9 @@ struct ClipstashApp: App {
         UINavigationBar.appearance().scrollEdgeAppearance = appearance
         UINavigationBar.appearance().compactAppearance = appearance
         UINavigationBar.appearance().tintColor = Palette.forest
+        // Sideloadly changes the bundle ID, so the build-time Shortcuts index does not
+        // match this install. Donating here registers Save Clipboard under the real ID.
+        ClipstashShortcuts.updateAppShortcutParameters()
     }
 
     var body: some Scene {

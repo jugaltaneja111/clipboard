@@ -14,9 +14,15 @@ struct RootView: View {
                 }
             }
         }
+        .onAppear {
+            ClipstashShortcuts.updateAppShortcutParameters()
+        }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active, library.didOnboard {
-                library.captureFromForeground()
+            if phase == .active {
+                ClipstashShortcuts.updateAppShortcutParameters()
+                if library.didOnboard {
+                    library.captureFromForeground()
+                }
             }
         }
     }

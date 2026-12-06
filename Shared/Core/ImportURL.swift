@@ -5,6 +5,8 @@ struct ImportPayload: Equatable {
     var title: String?
     var url: String?
     var expectsPasteboard: Bool
+    /// `import` comes from the share sheet. `save` comes from a Shortcuts URL.
+    var command: String
 }
 
 enum ImportURL {
@@ -44,7 +46,19 @@ enum ImportURL {
     }
 
     static func parse(_ url: URL) -> ImportPayload? {
-        guard url.scheme?.lowercased() == scheme, url.host == "import" else { return nil }
+        guard url.scheme?.lowercased() == scheme else { return nil }
+        let host = url.host?.lowercased() ?? ""
+        if host == "save" {
+            let text = shortcutText(from: url)
+            return ImportPayload(
+                text: text,
+                title: nil,
+                url: nil,
+                expectsPasteboard: text == nil,
+                command: "save"
+            )
+        }
+        guard host == "import" else { return nil }
         let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
         func value(_ name: String) -> String? {
             items.first { $0.name == name }?.value
@@ -53,11 +67,22 @@ enum ImportURL {
             text: value("text"),
             title: value("title"),
             url: value("url"),
-            expectsPasteboard: value("pasteboard") == "1"
+            expectsPasteboard: value("pasteboard") == "1",
+            command: "import"
         )
         if payload.text == nil && payload.url == nil && !payload.expectsPasteboard {
             return nil
         }
         return payload
+    }
+
+    /// Everything after `text=` belongs to the clip. Shortcuts may put `&` in that text.
+    static func shortcutText(from url: URL) -> String? {
+        let absolute = url.absoluteString
+        guard let range = absolute.range(of: "text=", options: .caseInsensitive) else { return nil }
+        let raw = String(absolute[range.upperBound...])
+        let decoded = raw.removingPercentEncoding ?? raw
+        let trimmed = decoded.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
     }
 }

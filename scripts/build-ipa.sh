@@ -65,6 +65,13 @@ mkdir -p "${STAGE}/Payload"
 cp -R "${APP}" "${STAGE}/Payload/Clipstash.app"
 PACKAGED="${STAGE}/Payload/Clipstash.app"
 
+echo "==> Drop Shortcuts training data that is pinned to the build-time bundle ID"
+# root.ssu.yaml records bundleIdentifier app.clipstash.ios. Sideloadly replaces
+# the bundle ID, and linkd then does not attach those shortcuts to the install.
+# extract.actionsdata has no bundle ID. The app donates the shortcut at launch.
+rm -rf "${PACKAGED}/Metadata.appintents/nlu"
+rm -f "${PACKAGED}/Metadata.appintents/root.ssu.yaml"
+
 echo "==> Ad-hoc sign so re-signers can see the App Group"
 # Inside out: extensions first, then the app. This is not an Apple Developer signature.
 xattr -cr "${PACKAGED}" || true
@@ -99,10 +106,40 @@ if keyboard["NSExtension"]["NSExtensionAttributes"].get("RequestsOpenAccess") is
     raise SystemExit("Keyboard does not request Full Access")
 if share["NSExtension"]["NSExtensionPointIdentifier"] != "com.apple.share-services":
     raise SystemExit("Share extension point is wrong")
-intents = list(app.rglob("*appintents*")) + list(app.rglob("extract.actionsdata"))
-if not intents:
-    raise SystemExit("App Intents metadata is missing, so Shortcuts will not see Save Clipboard")
-print("Extensions, App Group entitlement, iOS 17, and App Intents metadata are present.")
+import json
+actions_path = app / "Metadata.appintents" / "extract.actionsdata"
+if not actions_path.is_file() or actions_path.stat().st_size < 100:
+    raise SystemExit("Metadata.appintents/extract.actionsdata is missing or empty")
+metadata = json.loads(actions_path.read_text())
+action = metadata.get("actions", {}).get("SaveClipboardIntent")
+if not isinstance(action, dict):
+    raise SystemExit("SaveClipboardIntent is not in extract.actionsdata")
+if action.get("isDiscoverable") is not True:
+    raise SystemExit("SaveClipboardIntent is not discoverable")
+shortcuts = metadata.get("autoShortcuts") or []
+phrases = [
+    phrase.get("key", "")
+    for shortcut in shortcuts
+    for phrase in (shortcut.get("phraseTemplates") or [])
+]
+if not any("applicationName" in phrase for phrase in phrases):
+    raise SystemExit(f"App Shortcut phrases do not include the app name: {phrases}")
+mangled = action.get("mangledTypeName") or ""
+provider = metadata.get("autoShortcutProviderMangledName") or ""
+if not mangled or not provider:
+    raise SystemExit("App Intents metadata is missing mangled type names")
+binary = (app / "Clipstash").read_bytes()
+if mangled.encode() not in binary:
+    raise SystemExit(f"{mangled} is not in the app binary, so Shortcuts cannot resolve the intent")
+if provider.encode() not in binary:
+    raise SystemExit(f"{provider} is not in the app binary, so the App Shortcut is not registered")
+if (app / "Metadata.appintents" / "extract.packagedata").exists():
+    raise SystemExit("extract.packagedata suppresses App Shortcuts")
+ssu = app / "Metadata.appintents" / "root.ssu.yaml"
+if ssu.exists() and "app.clipstash.ios" in ssu.read_text():
+    raise SystemExit("root.ssu.yaml still pins bundle ID app.clipstash.ios, which Sideloadly changes")
+print("Save Clipboard is in the App Intents metadata and in the app binary.")
+print("Extensions, App Group entitlement, and iOS 17 are present.")
 PY
 
 IPA="${ROOT}/Clipstash.ipa"

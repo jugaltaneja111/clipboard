@@ -12,7 +12,7 @@ struct GuideView: View {
                     statusCard
                     section("Keyboard", "keyboard", SetupGuide.keyboardSteps, "While typing, hold the globe key and choose Clipstash. Full Access is required to read the clipboard and the saved list.")
                     section("Paste from other apps", "doc.on.clipboard", SetupGuide.pasteSteps, nil)
-                    section("Back Tap", "hand.tap", SetupGuide.backTapSteps, "Siri phrase: “Save clipboard in Clipstash.”")
+                    section("Save Clipboard shortcut", "hand.tap", SetupGuide.shortcutRecipe, "This shortcut opens Clipstash and saves the copied text. It does not need Clipstash to be listed inside Shortcuts. To run it with Siri, open the shortcut, tap the info button, and tap Add to Siri.")
                     section("Action Button", "iphone", SetupGuide.actionButtonSteps, "This exists on iPhone 15 Pro and newer.")
                     section("Share sheet", "square.and.arrow.up", SetupGuide.shareSteps, nil)
                     section("Re-sign every 7 days", "clock.arrow.circlepath", SetupGuide.resignSteps, "A free Apple ID signature lasts 7 days. You can also turn on Sideloadly’s automatic refresh so the computer re-signs Clipstash when the iPhone is connected.")

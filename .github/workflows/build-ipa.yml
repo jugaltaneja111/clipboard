@@ -40,18 +40,18 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           cat > release-notes.md << 'EOF'
-          # Clipstash 1.0.0
+          # Clipstash 1.0.1
 
           Unsigned iPhone app. Sideloadly signs it with your Apple ID.
 
-          Download **Clipstash.ipa** from the assets below. The install steps, the 7-day refresh, the keyboard, and the free Apple ID limits are in the [README](https://github.com/jugaltaneja111/clipboard/blob/main/README.md).
+          Download **Clipstash.ipa** from the assets below. Install steps, the keyboard, Back Tap, and the free Apple ID limits are in the [README](https://github.com/jugaltaneja111/clipboard/blob/main/README.md).
 
-          Clipstash keeps clipboard history on the iPhone. It does not use the network, an account, ads, or a paywall.
+          1.0.1 adds a Shortcuts recipe that opens clipstash://save. Use it when Clipstash does not appear in the Shortcuts app.
           EOF
-          if gh release view v1.0.0 >/dev/null 2>&1; then
-            gh release delete v1.0.0 --yes --cleanup-tag
+          if gh release view v1.0.1 >/dev/null 2>&1; then
+            gh release delete v1.0.1 --yes --cleanup-tag
           fi
-          gh release create v1.0.0 Clipstash.ipa \
+          gh release create v1.0.1 Clipstash.ipa \
             --target "${GITHUB_SHA}" \
-            --title "Clipstash 1.0.0" \
+            --title "Clipstash 1.0.1" \
             --notes-file release-notes.md

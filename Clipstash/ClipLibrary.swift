@@ -35,6 +35,10 @@ final class ClipLibrary: ObservableObject {
 
     func importURL(_ url: URL) {
         guard let payload = ImportURL.parse(url) else { return }
+        if payload.command == "save" {
+            saveFromShortcut(payload)
+            return
+        }
         let image = payload.expectsPasteboard ? PasteboardCapture.currentImageJPEG() : nil
         let link = payload.url.flatMap(URL.init(string:))
         if payload.text != nil || link != nil || image != nil {
@@ -49,6 +53,39 @@ final class ClipLibrary: ObservableObject {
             }
         } else if payload.expectsPasteboard {
             _ = PasteboardCapture.captureCurrent(source: .share, force: true, store: store)
+        }
+        reload()
+    }
+
+    private func saveFromShortcut(_ payload: ImportPayload) {
+        if let text = payload.text {
+            if let draft = ClipContent.makeDraft(
+                text: text,
+                url: nil,
+                suggestedTitle: nil,
+                imageJPEG: nil,
+                source: .shortcut
+            ) {
+                switch store.capture(draft) {
+                case .saved:
+                    showToast("Saved")
+                case .duplicate:
+                    showToast("Already the newest clip")
+                default:
+                    showToast("Nothing to save")
+                }
+            }
+        } else {
+            switch PasteboardCapture.captureCurrent(source: .shortcut, force: true, store: store) {
+            case .saved:
+                showToast("Saved")
+            case .duplicate:
+                showToast("Already the newest clip")
+            case .blocked:
+                showToast("Allow paste in Settings, then try again")
+            default:
+                showToast("Nothing to save")
+            }
         }
         reload()
     }

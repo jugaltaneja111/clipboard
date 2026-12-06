@@ -178,6 +178,21 @@ final class ImportAndProfileTests: XCTestCase {
         XCTAssertEqual(payload?.expectsPasteboard, true)
     }
 
+    func testSaveURLKeepsAmpersandsInTheClipboardText() {
+        let url = URL(string: "clipstash://save?text=hello%20%26%20caf%C3%A9")!
+        let payload = ImportURL.parse(url)
+        XCTAssertEqual(payload?.command, "save")
+        XCTAssertEqual(payload?.text, "hello & café")
+        XCTAssertEqual(payload?.expectsPasteboard, false)
+    }
+
+    func testBareSaveURLReadsThePasteboard() {
+        let payload = ImportURL.parse(URL(string: "clipstash://save")!)
+        XCTAssertEqual(payload?.command, "save")
+        XCTAssertNil(payload?.text)
+        XCTAssertEqual(payload?.expectsPasteboard, true)
+    }
+
     func testLongTextFallsBackToThePasteboardFlag() {
         let long = String(repeating: "a", count: 7_000)
         let url = ImportURL.make(text: long, title: nil, url: nil, includePasteboard: false)

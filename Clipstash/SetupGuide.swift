@@ -16,14 +16,23 @@ enum SetupGuide {
         "That settings row appears after Clipstash has tried to read the clipboard."
     ]
 
-    static let backTapSteps = [
-        "Open Clipstash once so the shortcut is registered.",
-        "Open Settings, tap Accessibility, tap Touch, then tap Back Tap.",
+    static let shortcutRecipe = [
+        "Open the Shortcuts app.",
+        "Tap the plus button in the top corner.",
+        "Tap Add Action. Search for Get Clipboard and tap it.",
+        "Tap Add Action again. Search for Open URLs. On some iPhones the action is named Open URL. Tap it.",
+        "Tap the URL field and type clipstash://save?text=",
+        "Leave the cursor in that field. Tap Clipboard in the bar above the keyboard, so a Clipboard bubble is added after the equals sign.",
+        "Tap Done. Name the shortcut Save Clipboard.",
+        "Open Settings. Tap Accessibility, then Touch, then Back Tap.",
         "Tap Double Tap or Triple Tap.",
-        "Scroll to Shortcuts and tap Save Clipboard."
+        "Under Shortcuts, tap Save Clipboard."
     ]
 
+    static let backTapSteps = shortcutRecipe
+
     static let actionButtonSteps = [
+        "Create the Save Clipboard shortcut with the steps above, if you have not already.",
         "Open Settings and tap Action Button.",
         "Swipe sideways until Shortcut is selected.",
         "Tap Choose a Shortcut, then tap Save Clipboard."

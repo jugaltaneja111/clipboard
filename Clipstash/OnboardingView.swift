@@ -66,15 +66,15 @@ struct OnboardingView: View {
     private var shortcutsPage: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                Label("Save without opening the app", systemImage: "hand.tap")
+                Label("Save from Back Tap", systemImage: "hand.tap")
                     .font(.title2.weight(.bold))
                     .foregroundStyle(AppTheme.ink)
                     .padding(.top, 28)
-                Text("After you open Clipstash once, Shortcuts can run Save Clipboard from Back Tap, the Action Button, or Siri.")
+                Text("Build a two-step shortcut. It works with a free Apple ID even when Clipstash is missing from the Shortcuts app list. The shortcut opens Clipstash and saves what you copied.")
                     .foregroundStyle(AppTheme.muted)
-                stepBlock("Back Tap", SetupGuide.backTapSteps)
+                stepBlock("Back Tap", SetupGuide.shortcutRecipe)
                 stepBlock("Action Button", SetupGuide.actionButtonSteps)
-                Text("Siri: say “Save clipboard in Clipstash.”")
+                Text("To use Siri, open the shortcut, tap the info button, and tap Add to Siri.")
                     .foregroundStyle(AppTheme.ink)
                 stepBlock("Share sheet", SetupGuide.shareSteps)
                 stepBlock("Allow paste", SetupGuide.pasteSteps)
