@@ -16,7 +16,6 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
     private let tableView = UITableView(frame: .zero, style: .plain)
     private let emptyLabel = UILabel()
     private let accessLabel = UILabel()
-    private let footerLabel = UILabel()
 
     private var clips: [ClipRecord] = []
     private var query = ""
@@ -25,7 +24,6 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
     private var queryHeight: NSLayoutConstraint?
     private var keysHeight: NSLayoutConstraint?
     private var settings = AppSettings()
-    private var syncMethod: SyncMethod = .local
     private var lastDocumentSpace: Date?
     private let spaceButton = UIButton(type: .system)
 
@@ -39,7 +37,6 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
         buildHeader()
         buildSearch()
         buildTable()
-        buildFooter()
         layoutChrome()
         updateSearchVisibility()
         applyChrome()
@@ -64,7 +61,6 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
             appGroupID: ClipstashLibrary.location.groupID
         )
         settings = status.settings
-        syncMethod = status.method
         applyChrome()
         reloadList()
     }
@@ -197,15 +193,6 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
         view.addSubview(accessLabel)
     }
 
-    private func buildFooter() {
-        footerLabel.font = .systemFont(ofSize: 10, weight: .medium)
-        footerLabel.textColor = Palette.muted
-        footerLabel.textAlignment = .center
-        footerLabel.numberOfLines = 2
-        footerLabel.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(footerLabel)
-    }
-
     private func layoutChrome() {
         let queryHeight = queryRow.heightAnchor.constraint(equalToConstant: 0)
         let keysHeight = keysScroll.heightAnchor.constraint(equalToConstant: 0)
@@ -230,7 +217,7 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
             tableView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             tableView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             tableView.topAnchor.constraint(equalTo: keysScroll.bottomAnchor),
-            tableView.bottomAnchor.constraint(equalTo: footerLabel.topAnchor),
+            tableView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
 
             emptyLabel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 24),
             emptyLabel.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -24),
@@ -238,12 +225,7 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
 
             accessLabel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 20),
             accessLabel.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -20),
-            accessLabel.centerYAnchor.constraint(equalTo: tableView.centerYAnchor),
-
-            footerLabel.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            footerLabel.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            footerLabel.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -2),
-            footerLabel.heightAnchor.constraint(equalToConstant: 28)
+            accessLabel.centerYAnchor.constraint(equalTo: tableView.centerYAnchor)
         ])
     }
 
@@ -337,7 +319,6 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
         if wantsImage, let url = ClipstashLibrary.store.imageURL(for: clip),
            let data = try? Data(contentsOf: url), let image = UIImage(data: data) {
             PasteboardCapture.writeImage(image, store: ClipstashLibrary.store)
-            footerLabel.text = "Image copied. Paste it to insert."
             return
         }
         if let text = clip.pasteText {
@@ -346,7 +327,6 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
             textDocumentProxy.insertText(output)
             lastDocumentSpace = nil
             tapFeedback()
-            footerLabel.text = syncMethod.footer(group: syncGroup)
         }
     }
 
@@ -373,19 +353,6 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
         searchButton.tintColor = searching ? Palette.copper : accent
         spaceButton.tintColor = Palette.ink
         view.backgroundColor = Palette.background
-        let status = syncMethod.footer(group: syncGroup)
-        footerLabel.text = settings.keyboardAutoSave ? status : "\(status) · auto-save off"
-    }
-
-    private var syncGroup: String? {
-        switch syncMethod {
-        case .appGroup:
-            return ClipstashLibrary.location.groupID
-        case .keychain:
-            return KeychainVault.sharedGroup()
-        case .local:
-            return nil
-        }
     }
 
     private func tapFeedback() {
