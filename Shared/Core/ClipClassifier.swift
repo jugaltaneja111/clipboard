@@ -21,8 +21,8 @@ enum ClipClassifier {
             return result(
                 category: .image,
                 autoTitle: suggested ?? "Image",
-                suggested: suggested,
                 text: nil,
+                suggested: suggested,
                 hasImage: true
             )
         }

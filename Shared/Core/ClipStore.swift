@@ -360,7 +360,6 @@ final class ClipStore {
         case double(Double)
     }
 
-    @discardableResult
     private func exec(_ sql: String) throws {
         var error: UnsafeMutablePointer<CChar>?
         let status = sqlite3_exec(db, sql, nil, nil, &error)

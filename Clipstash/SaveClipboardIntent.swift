@@ -12,15 +12,15 @@ struct SaveClipboardIntent: AppIntent {
         }
         switch outcome {
         case .saved(let clip):
-            return .result(dialog: "Saved \(clip.displayTitle) to Clipstash.")
+            return .result(dialog: IntentDialog("Saved \(clip.displayTitle) to Clipstash."))
         case .duplicate:
-            return .result(dialog: "That clip is already the newest item in Clipstash.")
+            return .result(dialog: IntentDialog("That clip is already the newest item in Clipstash."))
         case .unchanged:
-            return .result(dialog: "Nothing new is on the clipboard.")
+            return .result(dialog: IntentDialog("Nothing new is on the clipboard."))
         case .empty:
-            return .result(dialog: "The clipboard is empty.")
+            return .result(dialog: IntentDialog("The clipboard is empty."))
         case .blocked:
-            return .result(dialog: "iPhone didn't share the clipboard. Open Settings, tap Clipstash, tap Paste from Other Apps, and tap Allow. Then try again, or open Clipstash and it will save the clipboard.")
+            return .result(dialog: IntentDialog("iPhone didn't share the clipboard. Open Settings, tap Clipstash, tap Paste from Other Apps, and tap Allow. Then try again, or open Clipstash and it will save the clipboard."))
         }
     }
 }
