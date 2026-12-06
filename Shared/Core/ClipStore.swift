@@ -14,6 +14,14 @@ enum ContentHash {
         }
         return hasher.finalize().map { String(format: "%02x", $0) }.joined()
     }
+
+    /// Same hash `ClipStore` stores for a draft, or nil when there is nothing to save.
+    static func fingerprint(text: String?, image: Data?) -> String? {
+        let normalized = ClipText.normalize(text)
+        let jpeg = (image?.isEmpty == false) ? image : nil
+        guard normalized != nil || jpeg != nil else { return nil }
+        return make(text: normalized, image: jpeg)
+    }
 }
 
 final class ClipStore {
@@ -97,9 +105,13 @@ final class ClipStore {
         }
     }
 
-    /// Removes unpinned clips older than `cutoff`. Pinned clips stay.
-    func deleteUnpinned(olderThan cutoff: Date) -> Int {
+    /// Removes unpinned clips older than `cutoff`. Pinned clips stay. Returns the deleted content hashes.
+    func deleteUnpinned(olderThan cutoff: Date) -> [String] {
         queue.sync {
+            let hashes = textColumn(
+                "SELECT content_hash FROM clips WHERE is_pinned = 0 AND created_at < ?",
+                binds: [.double(cutoff.timeIntervalSince1970)]
+            )
             let names = textColumn(
                 "SELECT image_filename FROM clips WHERE is_pinned = 0 AND created_at < ? AND image_filename IS NOT NULL",
                 binds: [.double(cutoff.timeIntervalSince1970)]
@@ -108,10 +120,10 @@ final class ClipStore {
                 "DELETE FROM clips WHERE is_pinned = 0 AND created_at < ?",
                 binds: [.double(cutoff.timeIntervalSince1970)]
             )
-            guard removed else { return 0 }
-            let count = Int(sqlite3_changes(db))
+            guard removed else { return [] }
             for name in names { removeImage(name) }
-            return count
+            if !hashes.isEmpty { pendingDeletedHashes.formUnion(hashes) }
+            return hashes
         }
     }
 
@@ -224,6 +236,50 @@ final class ClipStore {
 
     func setLastPasteboardChangeCount(_ count: Int) {
         queue.sync { setMetaOnQueue("pasteboardChangeCount", String(count)) }
+    }
+
+    func clipboardSnapshot() -> ClipboardSnapshot {
+        queue.sync { snapshotOnQueue() }
+    }
+
+    func setLastPasteboardHash(_ hash: String?) {
+        queue.sync { setOptionalMeta("pasteboardHash", hash) }
+    }
+
+    func setSuppressedClipboard(changeCount: Int, hash: String) {
+        queue.sync {
+            setMetaOnQueue("suppressedChangeCount", String(changeCount))
+            setMetaOnQueue("suppressedHash", hash)
+        }
+    }
+
+    func clearPendingDeletedHashes() {
+        queue.sync { pendingDeletedHashes.removeAll() }
+    }
+
+    private var pendingDeletedHashes = Set<String>()
+
+    private func snapshotOnQueue() -> ClipboardSnapshot {
+        ClipboardSnapshot(
+            suppressedChangeCount: intMeta("suppressedChangeCount"),
+            suppressedHash: metaOnQueue("suppressedHash"),
+            lastChangeCount: Int(metaOnQueue("pasteboardChangeCount") ?? "") ?? -1,
+            lastHash: metaOnQueue("pasteboardHash"),
+            deletedHashes: pendingDeletedHashes
+        )
+    }
+
+    private func intMeta(_ key: String) -> Int? {
+        guard let raw = metaOnQueue(key) else { return nil }
+        return Int(raw)
+    }
+
+    private func setOptionalMeta(_ key: String, _ value: String?) {
+        if let value, !value.isEmpty {
+            setMetaOnQueue(key, value)
+        } else {
+            _ = step("DELETE FROM meta WHERE key = ?", binds: [.text(key)])
+        }
     }
 
     func imageURL(for record: ClipRecord) -> URL? {

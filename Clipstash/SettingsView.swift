@@ -37,11 +37,8 @@ struct SettingsView: View {
             .sheet(item: $shareItem) { item in
                 ActivityShare(items: [item.url])
             }
-            .confirmationDialog("Delete every clip?", isPresented: $confirmingDeleteAll, titleVisibility: .visible) {
-                Button("Delete all", role: .destructive) { library.deleteAll() }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text("Pinned clips are removed too. This does not change what is currently copied.")
+            .sheet(isPresented: $confirmingDeleteAll) {
+                ClearHistorySheet(isPresented: $confirmingDeleteAll)
             }
         }
     }
@@ -240,6 +237,40 @@ private struct ShortcutGuideView: View {
                 }
             }
         }
+    }
+}
+
+struct ClearHistorySheet: View {
+    @EnvironmentObject private var library: ClipLibrary
+    @Binding var isPresented: Bool
+    @State private var clearClipboard = false
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    Text("This removes the history stored in Clipstash on this iPhone. Pinned clips are removed too.")
+                        .font(.subheadline)
+                        .foregroundStyle(AppTheme.muted)
+                    Toggle("Also clear the system clipboard", isOn: $clearClipboard)
+                }
+            }
+            .navigationTitle("Delete every clip?")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { isPresented = false }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Delete all", role: .destructive) {
+                        library.deleteAll(clearPasteboard: clearClipboard)
+                        isPresented = false
+                    }
+                }
+            }
+        }
+        .presentationDetents([.medium])
+        .onAppear { clearClipboard = false }
     }
 }
 

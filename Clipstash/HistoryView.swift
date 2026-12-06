@@ -90,11 +90,8 @@ struct HistoryView: View {
                 }
                 Button("Cancel", role: .cancel) {}
             }
-            .confirmationDialog("Delete every clip?", isPresented: $confirmingDeleteAll, titleVisibility: .visible) {
-                Button("Delete all", role: .destructive) { library.deleteAll() }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text("This removes the history stored in Clipstash on this iPhone. It does not change what is currently copied.")
+            .sheet(isPresented: $confirmingDeleteAll) {
+                ClearHistorySheet(isPresented: $confirmingDeleteAll)
             }
             .overlay(alignment: .bottom) { toast }
         }

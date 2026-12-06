@@ -318,7 +318,7 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
         let wantsImage = clip.category == .image || clip.pasteText == nil
         if wantsImage, let url = ClipstashLibrary.store.imageURL(for: clip),
            let data = try? Data(contentsOf: url), let image = UIImage(data: data) {
-            PasteboardCapture.writeImage(image, store: ClipstashLibrary.store)
+            PasteboardCapture.writeImage(image, hash: clip.contentHash, store: ClipstashLibrary.store)
             return
         }
         if let text = clip.pasteText {

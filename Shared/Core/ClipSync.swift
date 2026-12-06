@@ -131,7 +131,7 @@ enum ClipSync {
     private static func purge(store: ClipStore, settings: AppSettings) -> Bool {
         guard let days = settings.autoDelete.days else { return false }
         let cutoff = Date().addingTimeInterval(-Double(days) * 86_400)
-        return store.deleteUnpinned(olderThan: cutoff) > 0
+        return !store.deleteUnpinned(olderThan: cutoff).isEmpty
     }
 }
 
@@ -139,6 +139,7 @@ enum KeychainVault {
     private static let service = "app.clipstash.sync"
     private static let historyAccount = "history"
     private static let settingsAccount = "settings"
+    private static let clipboardAccount = "clipboard"
     private static let probeAccount = "group-probe"
     private static var cachedGroup: String?
 
@@ -173,6 +174,16 @@ enum KeychainVault {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .secondsSince1970
         return try? decoder.decode(AppSettings.self, from: data)
+    }
+
+    static func loadClipboard() -> ClipboardSyncBlob? {
+        guard let group = sharedGroup(), let data = load(account: clipboardAccount, group: group) else { return nil }
+        return try? JSONDecoder().decode(ClipboardSyncBlob.self, from: data)
+    }
+
+    static func saveClipboard(_ blob: ClipboardSyncBlob, group: String) {
+        guard let data = try? JSONEncoder().encode(blob) else { return }
+        _ = save(data, account: clipboardAccount, group: group)
     }
 
     static func saveSettings(_ settings: AppSettings, group: String) {

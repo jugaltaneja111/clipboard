@@ -250,7 +250,7 @@ final class ImportAndProfileTests: XCTestCase {
         store.updateCreatedAt(id: old.id, date: Date().addingTimeInterval(-10 * 86_400))
         store.updateCreatedAt(id: pinned.id, date: Date().addingTimeInterval(-10 * 86_400))
         let removed = store.deleteUnpinned(olderThan: Date().addingTimeInterval(-7 * 86_400))
-        XCTAssertEqual(removed, 1)
+        XCTAssertEqual(removed.count, 1)
         let remaining = Set(store.fetch(filter: .all, query: "").map(\.text))
         XCTAssertEqual(remaining, ["keep me", "fresh"])
     }
@@ -346,6 +346,50 @@ final class ImportAndProfileTests: XCTestCase {
         var data = Data([0x30, 0x80])
         data.append(contentsOf: Data(plist.utf8))
         XCTAssertEqual(SharedContainer.teamPrefix(inProvisionData: data), "ABCDE12345")
+    }
+
+    func testAutoCaptureSkipsAnUnchangedClipboard() {
+        var state = ClipboardSnapshot.empty
+        state.lastChangeCount = 12
+        state.lastHash = "abc"
+        XCTAssertTrue(ClipboardGate.skipWithoutReading(changeCount: 12, state: state))
+        XCTAssertFalse(ClipboardGate.skipWithoutReading(changeCount: 13, state: state))
+    }
+
+    func testSuppressedClipboardSkipsUntilTheUserCopiesAgain() {
+        var state = ClipboardSnapshot.empty
+        state.suppressedChangeCount = 20
+        state.suppressedHash = "link"
+        state.lastChangeCount = 20
+        state.lastHash = "link"
+        XCTAssertTrue(ClipboardGate.skipWithoutReading(changeCount: 20, state: state))
+        XCTAssertFalse(ClipboardGate.skipAfterReading(changeCount: 21, hash: "link", state: state))
+        XCTAssertTrue(ClipboardGate.skipAfterReading(changeCount: 3, hash: "link", state: state))
+        XCTAssertFalse(ClipboardGate.skipAfterReading(changeCount: 3, hash: "other", state: state))
+    }
+
+    func testDeletedClipboardIsSuppressedOnlyWhileItIsStillCurrent() {
+        var state = ClipboardSnapshot.empty
+        state.lastChangeCount = 8
+        state.lastHash = "gone"
+        state.deletedHashes = ["gone"]
+        XCTAssertTrue(ClipboardGate.shouldSuppressDeleted(changeCount: 8, hash: "gone", state: state))
+        XCTAssertTrue(ClipboardGate.shouldSuppressDeleted(changeCount: 1, hash: "gone", state: state))
+        XCTAssertFalse(ClipboardGate.shouldSuppressDeleted(changeCount: 9, hash: "gone", state: state))
+        XCTAssertFalse(ClipboardGate.shouldSuppressDeleted(changeCount: 8, hash: "kept", state: state))
+    }
+
+    func testSuppressionMarkerRoundTripsInTheStore() {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let store = ClipStore(directory: directory)
+        store.setSuppressedClipboard(changeCount: 44, hash: "hash")
+        store.setLastPasteboardChangeCount(44)
+        store.setLastPasteboardHash("hash")
+        let snapshot = store.clipboardSnapshot()
+        XCTAssertEqual(snapshot.suppressedChangeCount, 44)
+        XCTAssertEqual(snapshot.suppressedHash, "hash")
+        XCTAssertEqual(snapshot.lastChangeCount, 44)
+        XCTAssertEqual(snapshot.lastHash, "hash")
     }
 
     func testSharedLinkUsesTheTitleAndTheURL() {

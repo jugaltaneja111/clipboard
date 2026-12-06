@@ -78,6 +78,7 @@ final class ClipLibrary: ObservableObject {
     }
 
     func captureFromForeground(force: Bool = false) {
+        synchronize()
         if force || settings.captureOnOpen {
             _ = PasteboardCapture.captureCurrent(source: .app, force: force, store: store)
         }
@@ -152,7 +153,11 @@ final class ClipLibrary: ObservableObject {
 
     func copyText(_ text: String) {
         UIPasteboard.general.string = text
-        store.setLastPasteboardChangeCount(UIPasteboard.general.changeCount)
+        ClipboardSync.noteCaptured(
+            store: store,
+            changeCount: UIPasteboard.general.changeCount,
+            hash: ContentHash.fingerprint(text: text, image: nil)
+        )
         showToast("Copied")
     }
 
@@ -171,14 +176,20 @@ final class ClipLibrary: ObservableObject {
     }
 
     func delete(_ clip: ClipRecord) {
+        PasteboardCapture.suppressIfMatches(hash: clip.contentHash, store: store)
         store.delete(id: clip.id)
         showToast("Deleted")
         publish()
     }
 
-    func deleteAll() {
+    func deleteAll(clearPasteboard: Bool = false) {
+        PasteboardCapture.suppressCurrent(store: store)
         store.deleteAll()
-        showToast("History cleared")
+        if clearPasteboard {
+            UIPasteboard.general.items = []
+            PasteboardCapture.noteClipboardCleared(store: store)
+        }
+        showToast(clearPasteboard ? "History and clipboard cleared" : "History cleared")
         publish()
     }
 
