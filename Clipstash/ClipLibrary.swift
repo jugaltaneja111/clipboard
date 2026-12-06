@@ -9,6 +9,7 @@ final class ClipLibrary: ObservableObject {
     @Published var toast: String?
     @Published private(set) var didOnboard: Bool
     @Published private(set) var settings: AppSettings
+    @Published private(set) var syncMethod: SyncMethod = .local
 
     let store: ClipStore
     let storageMode: ResolvedStore.Mode
@@ -19,14 +20,30 @@ final class ClipLibrary: ObservableObject {
         self.storageMode = mode
         self.settings = AppSettings.load(from: store.directory)
         self.didOnboard = store.boolFlag("didOnboard")
-        purgeExpired()
-        reload()
-        syncSpotlight()
+        superInitSync()
+    }
+
+    private func superInitSync() {
+        synchronize()
     }
 
     var openError: String? { store.openError }
     var count: Int { store.count() }
-    var sharesHistory: Bool { storageMode == .appGroup }
+    var sharesHistory: Bool { syncMethod != .local }
+
+    func synchronize() {
+        let status = ClipSync.synchronize(store: store, appGroup: storageMode == .appGroup)
+        settings = status.settings
+        syncMethod = status.method
+        reload()
+        syncSpotlight()
+    }
+
+    private func publish() {
+        syncMethod = ClipSync.publish(store: store, settings: settings, appGroup: storageMode == .appGroup)
+        reload()
+        syncSpotlight()
+    }
 
     func reload() {
         clips = store.fetch(filter: filter, query: query)
@@ -38,19 +55,16 @@ final class ClipLibrary: ObservableObject {
 
     func update(_ body: (inout AppSettings) -> Void) {
         body(&settings)
+        settings.updatedAt = Date()
         settings.save(to: store.directory)
-        purgeExpired()
-        reload()
-        syncSpotlight()
+        synchronize()
     }
 
     func captureFromForeground(force: Bool = false) {
-        purgeExpired()
         if force || settings.captureOnOpen {
             _ = PasteboardCapture.captureCurrent(source: .app, force: force, store: store)
         }
-        reload()
-        syncSpotlight()
+        synchronize()
     }
 
     func importURL(_ url: URL) {
@@ -107,8 +121,7 @@ final class ClipLibrary: ObservableObject {
                 showToast("Nothing to save")
             }
         }
-        reload()
-        syncSpotlight()
+        synchronize()
     }
 
     func copy(_ clip: ClipRecord) {
@@ -132,8 +145,7 @@ final class ClipLibrary: ObservableObject {
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
         }
         showToast(clip.isPinned ? "Unpinned" : "Pinned")
-        reload()
-        syncSpotlight()
+        publish()
     }
 
     func rename(_ clip: ClipRecord, to title: String) {
@@ -144,21 +156,13 @@ final class ClipLibrary: ObservableObject {
     func delete(_ clip: ClipRecord) {
         store.delete(id: clip.id)
         showToast("Deleted")
-        reload()
-        syncSpotlight()
+        publish()
     }
 
     func deleteAll() {
         store.deleteAll()
         showToast("History cleared")
-        reload()
-        syncSpotlight()
-    }
-
-    private func purgeExpired() {
-        guard let days = settings.autoDelete.days else { return }
-        let cutoff = Date().addingTimeInterval(-Double(days) * 86_400)
-        _ = store.deleteUnpinned(olderThan: cutoff)
+        publish()
     }
 
     private func syncSpotlight() {

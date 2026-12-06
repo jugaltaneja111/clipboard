@@ -150,6 +150,7 @@ struct SettingsView: View {
     private var about: some View {
         Section("About") {
             LabeledContent("Version", value: ClipVersion.current)
+            LabeledContent("Sync", value: library.syncMethod.diagnostic)
             Button {
                 guidePresented = true
             } label: {
@@ -159,7 +160,7 @@ struct SettingsView: View {
                 Text("Privacy")
                     .font(.body.weight(.semibold))
                     .foregroundStyle(AppTheme.ink)
-                Text("Clipstash does not use the network. Clips stay in this app on this iPhone. There is no account and no sync.")
+                Text("Clipstash does not use the network. Clips stay on this iPhone. There is no account. The keyboard can share text clips through the keychain when the App Group is unavailable.")
                     .font(.subheadline)
                     .foregroundStyle(AppTheme.muted)
             }
@@ -168,10 +169,10 @@ struct SettingsView: View {
     }
 
     private var keyboardFooter: String {
-        if library.sharesHistory {
-            return "Keyboard options are saved with the shared list, so the keyboard sees them the next time it opens. Smart spacing adds a space when a clip would stick to the previous word. Double-space uses the space key on the Clipstash keyboard."
+        if library.syncMethod == .local {
+            return "Sync is off, so the keyboard cannot read these switches. It keeps its own defaults: save on open, smart spacing, and double-space for a full stop. In Sideloadly, keep the keychain entitlement and do not remove extensions."
         }
-        return "Shared history is off on this install, so the keyboard cannot read these switches. It keeps its own defaults: save on open, smart spacing, and double-space for a full stop."
+        return "Keyboard options travel with the shared \(library.syncMethod.diagnostic.lowercased()) store and apply the next time the keyboard opens. Smart spacing adds a space when a clip would stick to the previous word. Double-space uses the space key on the Clipstash keyboard."
     }
 
     private var theme: Binding<ThemeChoice> {

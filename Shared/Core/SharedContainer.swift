@@ -40,13 +40,44 @@ enum SharedContainer {
 
     /// Provisioning profiles are CMS blobs with a plaintext XML plist inside.
     static func groups(inProvisionData data: Data) -> [String] {
-        guard let start = data.range(of: Data("<?xml".utf8)),
-              let end = data.range(of: Data("</plist>".utf8)) else { return [] }
-        let xml = data.subdata(in: start.lowerBound..<end.upperBound)
-        guard let plist = try? PropertyListSerialization.propertyList(from: xml, options: [], format: nil) as? [String: Any],
-              let entitlements = plist["Entitlements"] as? [String: Any],
+        guard let entitlements = entitlements(inProvisionData: data),
               let groups = entitlements["com.apple.security.application-groups"] as? [String] else { return [] }
         return uniqueGroupIDs(groups)
+    }
+
+    /// The 10-character team ID Sideloadly puts in front of keychain groups.
+    static func teamPrefix(inProvisionData data: Data) -> String? {
+        guard let plist = propertyList(inProvisionData: data) else { return nil }
+        if let prefixes = plist["ApplicationIdentifierPrefix"] as? [String],
+           let prefix = prefixes.first, isTeamID(prefix) {
+            return prefix
+        }
+        if let teams = plist["TeamIdentifier"] as? [String],
+           let prefix = teams.first, isTeamID(prefix) {
+            return prefix
+        }
+        if let entitlements = plist["Entitlements"] as? [String: Any],
+           let appID = entitlements["application-identifier"] as? String,
+           let dot = appID.firstIndex(of: ".") {
+            let prefix = String(appID[..<dot])
+            if isTeamID(prefix) { return prefix }
+        }
+        return nil
+    }
+
+    static func isTeamID(_ value: String) -> Bool {
+        value.count == 10 && value.allSatisfy { $0.isLetter || $0.isNumber }
+    }
+
+    private static func entitlements(inProvisionData data: Data) -> [String: Any]? {
+        propertyList(inProvisionData: data)?["Entitlements"] as? [String: Any]
+    }
+
+    private static func propertyList(inProvisionData data: Data) -> [String: Any]? {
+        guard let start = data.range(of: Data("<?xml".utf8)),
+              let end = data.range(of: Data("</plist>".utf8)) else { return nil }
+        let xml = data.subdata(in: start.lowerBound..<end.upperBound)
+        return try? PropertyListSerialization.propertyList(from: xml, options: [], format: nil) as? [String: Any]
     }
 }
 

@@ -95,22 +95,61 @@ struct AppSettings: Codable, Equatable {
     var spotlight: Bool = false
     var autoDelete: AutoDeleteChoice = .never
     var askBeforeDeleting: Bool = false
+    var updatedAt: Date = .distantPast
 
     static let fileName = "settings.json"
 
     static func load(from directory: URL) -> AppSettings {
         let url = directory.appendingPathComponent(fileName)
-        guard let data = try? Data(contentsOf: url),
-              let decoded = try? JSONDecoder().decode(AppSettings.self, from: data) else {
-            return AppSettings()
-        }
-        return decoded
+        guard let data = try? Data(contentsOf: url) else { return AppSettings() }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .secondsSince1970
+        return (try? decoder.decode(AppSettings.self, from: data)) ?? AppSettings()
     }
 
     func save(to directory: URL) {
         let url = directory.appendingPathComponent(Self.fileName)
-        guard let data = try? JSONEncoder().encode(self) else { return }
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .secondsSince1970
+        guard let data = try? encoder.encode(self) else { return }
         try? data.write(to: url, options: .atomic)
+    }
+
+    init() {}
+
+    private enum CodingKeys: String, CodingKey {
+        case theme, accent, captureOnOpen, keyboardAutoSave, smartSpacing, doubleSpacePeriod
+        case haptics, spotlight, autoDelete, askBeforeDeleting, updatedAt
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(theme, forKey: .theme)
+        try container.encode(accent, forKey: .accent)
+        try container.encode(captureOnOpen, forKey: .captureOnOpen)
+        try container.encode(keyboardAutoSave, forKey: .keyboardAutoSave)
+        try container.encode(smartSpacing, forKey: .smartSpacing)
+        try container.encode(doubleSpacePeriod, forKey: .doubleSpacePeriod)
+        try container.encode(haptics, forKey: .haptics)
+        try container.encode(spotlight, forKey: .spotlight)
+        try container.encode(autoDelete, forKey: .autoDelete)
+        try container.encode(askBeforeDeleting, forKey: .askBeforeDeleting)
+        try container.encode(updatedAt, forKey: .updatedAt)
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        theme = try container.decodeIfPresent(ThemeChoice.self, forKey: .theme) ?? .system
+        accent = try container.decodeIfPresent(AccentChoice.self, forKey: .accent) ?? .forest
+        captureOnOpen = try container.decodeIfPresent(Bool.self, forKey: .captureOnOpen) ?? true
+        keyboardAutoSave = try container.decodeIfPresent(Bool.self, forKey: .keyboardAutoSave) ?? true
+        smartSpacing = try container.decodeIfPresent(Bool.self, forKey: .smartSpacing) ?? true
+        doubleSpacePeriod = try container.decodeIfPresent(Bool.self, forKey: .doubleSpacePeriod) ?? true
+        haptics = try container.decodeIfPresent(Bool.self, forKey: .haptics) ?? true
+        spotlight = try container.decodeIfPresent(Bool.self, forKey: .spotlight) ?? false
+        autoDelete = try container.decodeIfPresent(AutoDeleteChoice.self, forKey: .autoDelete) ?? .never
+        askBeforeDeleting = try container.decodeIfPresent(Bool.self, forKey: .askBeforeDeleting) ?? false
+        updatedAt = try container.decodeIfPresent(Date.self, forKey: .updatedAt) ?? .distantPast
     }
 }
 

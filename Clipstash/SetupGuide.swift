@@ -51,9 +51,9 @@ enum SetupGuide {
         "Do not delete Clipstash first. Installing over it keeps your history."
     ]
 
-    static let storageShared = "Shared history is on. The app, the keyboard, and the share sheet use one list on this iPhone."
+    static let storageShared = "The keyboard and the app share text clips and settings on this iPhone. Settings → About shows whether that uses the keychain or a shared folder. Pictures stay where they were saved unless a shared folder is available."
 
-    static let storageLocal = "Shared history is off on this install. The app, the share sheet, and the Save Clipboard shortcut still use one list. The keyboard keeps its own list of what it sees while you type. A free Apple ID signed with Sideloadly cannot turn the shared list on. A paid Apple Developer account can, with a signer that keeps the App Group."
+    static let storageLocal = "Sync is off. The keyboard keeps its own list. In Sideloadly, leave Remove Extensions off and keep the keychain entitlement, then install again with the same Apple ID."
 
     static func storageText(shared: Bool) -> String {
         shared ? storageShared : storageLocal

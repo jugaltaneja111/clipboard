@@ -14,7 +14,7 @@ Tap a clip to copy it again. You can search, filter, pin, rename, and delete. Ph
 ## Download the app
 
 1. Open the [Releases page](https://github.com/jugaltaneja111/clipboard/releases).
-2. Open the latest release, named **Clipstash 1.0.2**.
+2. Open the latest release, named **Clipstash 1.0.3**.
 3. Under **Assets**, download **Clipstash.ipa**.
 
 That file is not signed with a paid Apple certificate. [Sideloadly](https://sideloadly.io) signs it with your Apple ID when you install it. You do not need a paid Apple Developer account.
@@ -109,10 +109,8 @@ Sideloadly can install the app, the keyboard, and the share sheet with a free Ap
 - The signature expires every **7 days**. Re-sign as described above.
 - A free Apple ID can have only **3 sideloaded apps** installed on the phone at the same time. Clipstash counts as one. If the install says the device has reached the maximum, delete another sideloaded app. Do not delete Clipstash if you want to keep its history.
 - A free Apple ID can register only about **10 app IDs every 7 days**. The keyboard and the share sheet can count as extra IDs. If Apple says the maximum App ID limit has been reached, wait until the week rolls over and try again. You cannot delete those IDs yourself. Leave **Remove Extensions** off.
-- **Shared history needs an App Group.** Apple’s free signing profiles, as Sideloadly writes them, do not keep that permission. Sideloadly removes it so the app can still install. Clipstash is built for that:
-  - The app, the share sheet, and the Save Clipboard shortcut still share **one** list.
-  - The keyboard keeps its **own** list of clips it has seen. It will not show older items that were saved only inside the app, and the app will not show older items that were saved only from the keyboard, unless that item is still on the clipboard the next time you open the app.
-  - The screen **How it works** (the question mark) says whether shared history is on or off.
+- **Shared history.** Sideloadly removes the App Group on a free Apple ID, so Clipstash shares text clips and settings through the keychain instead. The keyboard footer should say **Synced with app**. Pictures stay on the side that saved them. In Sideloadly, leave **Remove Extensions** off, and if it offers to remove entitlements, keep the keychain sharing entitlement. Use the same Apple ID each week so the keychain stays with the app.
+  - Settings → About shows the sync method: **Keychain**, **Shared folder**, or **This app only**.
 - A paid Apple Developer account can use an App Group. SideStore, AltStore, and Impactor can register it when the account is allowed to. They often rename the group with your team ID. Clipstash reads the name from the install, so you do not edit it by hand. After that, the question-mark screen should say shared history is on, and the keyboard, the share sheet, and the app use one list.
 - If Clipstash flashes and closes the instant you open it, install it again and let Sideloadly remove unsupported entitlements if it offers to. The app is meant to open either way.
 

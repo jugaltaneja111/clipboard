@@ -115,6 +115,78 @@ final class ClipStore {
         }
     }
 
+    func syncSnapshots(textLimit: Int = 4_000) -> [SyncClip] {
+        queue.sync {
+            fetchOnQueue(filter: .all, query: "", limit: nil, unpinnedOnly: false).compactMap { record in
+                guard let text = record.text, !text.isEmpty else { return nil }
+                let clipped = text.count > textLimit ? String(text.prefix(textLimit)) : text
+                return SyncClip(
+                    id: record.id,
+                    createdAt: record.createdAt,
+                    text: clipped,
+                    category: record.category.rawValue,
+                    autoTitle: record.autoTitle,
+                    userTitle: record.userTitle,
+                    isPinned: record.isPinned,
+                    contentHash: record.contentHash,
+                    source: record.source.rawValue,
+                    url: record.url,
+                    host: record.host,
+                    phone: record.phone,
+                    email: record.email,
+                    address: record.address,
+                    code: record.code
+                )
+            }
+        }
+    }
+
+    func applySyncClips(_ clips: [SyncClip]) -> Int {
+        queue.sync {
+            var added = 0
+            for clip in clips {
+                if let id = singleText("SELECT id FROM clips WHERE content_hash = ? LIMIT 1", binds: [.text(clip.contentHash)]) {
+                    if clip.isPinned {
+                        _ = step("UPDATE clips SET is_pinned = 1 WHERE id = ?", binds: [.text(id)])
+                    }
+                    continue
+                }
+                let category = ClipCategory(rawValue: clip.category) ?? .text
+                let source = ClipSource(rawValue: clip.source) ?? .app
+                let existingID = singleText("SELECT id FROM clips WHERE id = ? LIMIT 1", binds: [.text(clip.id)])
+                let id = existingID == nil ? clip.id : UUID().uuidString
+                let inserted = step(
+                    """
+                    INSERT INTO clips (
+                        id, created_at, text_content, image_filename, category, user_title, auto_title,
+                        is_pinned, content_hash, source, url, host, phone, email, address, code, search_text
+                    ) VALUES (?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    binds: [
+                        .text(id),
+                        .double(clip.createdAt.timeIntervalSince1970),
+                        .text(clip.text),
+                        .text(category.rawValue),
+                        .optionalText(clip.userTitle),
+                        .text(clip.autoTitle),
+                        .int(clip.isPinned ? 1 : 0),
+                        .text(clip.contentHash),
+                        .text(source.rawValue),
+                        .optionalText(clip.url),
+                        .optionalText(clip.host),
+                        .optionalText(clip.phone),
+                        .optionalText(clip.email),
+                        .optionalText(clip.address),
+                        .optionalText(clip.code),
+                        .text(clip.text.lowercased())
+                    ]
+                )
+                if inserted { added += 1 }
+            }
+            return added
+        }
+    }
+
     func updateCreatedAt(id: String, date: Date) {
         queue.sync {
             _ = step("UPDATE clips SET created_at = ? WHERE id = ?", binds: [.double(date.timeIntervalSince1970), .text(id)])

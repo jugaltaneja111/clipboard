@@ -17,7 +17,7 @@ struct HistoryView: View {
             VStack(spacing: 0) {
                 if let openError = library.openError {
                     banner(openError, symbol: "exclamationmark.triangle")
-                } else if !library.sharesHistory {
+                } else if library.syncMethod == .local {
                     Button {
                         guidePresented = true
                     } label: {

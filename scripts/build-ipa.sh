@@ -94,6 +94,9 @@ for bundle in bundles:
     groups = entitlements.get("com.apple.security.application-groups", [])
     if groups != ["group.app.clipstash.shared"]:
         raise SystemExit(f"{bundle.name} is missing the App Group entitlement: {groups!r}")
+    keychain = entitlements.get("keychain-access-groups", [])
+    if not any("com.clipstash.shared" in str(item) for item in keychain):
+        raise SystemExit(f"{bundle.name} is missing the shared keychain group: {keychain!r}")
     info = plistlib.loads((bundle / "Info.plist").read_bytes())
     minimum = info.get("MinimumOSVersion", "")
     if not str(minimum).startswith("17"):

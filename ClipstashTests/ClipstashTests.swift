@@ -279,6 +279,45 @@ final class ImportAndProfileTests: XCTestCase {
         XCTAssertFalse(ClipPrivacy.isSensitive(note))
     }
 
+    func testHistoryMergeUnionsByHashAndKeepsPins() {
+        let older = SyncClip(
+            id: "a", createdAt: Date(timeIntervalSince1970: 10), text: "hello",
+            category: "text", autoTitle: "hello", userTitle: nil, isPinned: false,
+            contentHash: "h1", source: "app", url: nil, host: nil, phone: nil,
+            email: nil, address: nil, code: nil
+        )
+        var newer = older
+        newer.id = "b"
+        newer.createdAt = Date(timeIntervalSince1970: 20)
+        newer.isPinned = true
+        let other = SyncClip(
+            id: "c", createdAt: Date(timeIntervalSince1970: 5), text: "other",
+            category: "text", autoTitle: "other", userTitle: nil, isPinned: false,
+            contentHash: "h2", source: "keyboard", url: nil, host: nil, phone: nil,
+            email: nil, address: nil, code: nil
+        )
+        let merged = HistoryMerge.union(local: [older], remote: [newer, other])
+        XCTAssertEqual(merged.map(\.contentHash), ["h1", "h2"])
+        XCTAssertEqual(merged[0].isPinned, true)
+        XCTAssertEqual(merged[0].id, "b")
+    }
+
+    func testTeamPrefixFromProvisioningProfile() {
+        let plist = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <plist version="1.0"><dict>
+        <key>ApplicationIdentifierPrefix</key>
+        <array><string>ABCDE12345</string></array>
+        <key>Entitlements</key><dict>
+        <key>keychain-access-groups</key>
+        <array><string>ABCDE12345.*</string></array>
+        </dict></dict></plist>
+        """
+        var data = Data([0x30, 0x80])
+        data.append(contentsOf: Data(plist.utf8))
+        XCTAssertEqual(SharedContainer.teamPrefix(inProvisionData: data), "ABCDE12345")
+    }
+
     func testSharedLinkUsesTheTitleAndTheURL() {
         let draft = ClipContent.makeDraft(
             text: "Pricing",

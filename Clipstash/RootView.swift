@@ -34,7 +34,11 @@ struct RootView: View {
                 ClipstashShortcuts.updateAppShortcutParameters()
                 if library.didOnboard {
                     library.captureFromForeground()
+                } else {
+                    library.synchronize()
                 }
+            } else if phase == .background {
+                library.synchronize()
             }
         }
     }

@@ -25,6 +25,7 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
     private var queryHeight: NSLayoutConstraint?
     private var keysHeight: NSLayoutConstraint?
     private var settings = AppSettings()
+    private var syncMethod: SyncMethod = .local
     private var lastDocumentSpace: Date?
     private let spaceButton = UIButton(type: .system)
 
@@ -46,15 +47,25 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
-        settings = AppSettings.load(from: ClipstashLibrary.store.directory)
+        if hasFullAccess {
+            let primed = ClipSync.synchronize(
+                store: ClipstashLibrary.store,
+                appGroup: ClipstashLibrary.location.mode == .appGroup
+            )
+            settings = primed.settings
+            if settings.keyboardAutoSave {
+                _ = PasteboardCapture.captureCurrent(source: .keyboard)
+            }
+        } else {
+            settings = AppSettings.load(from: ClipstashLibrary.store.directory)
+        }
+        let status = ClipSync.synchronize(
+            store: ClipstashLibrary.store,
+            appGroup: ClipstashLibrary.location.mode == .appGroup
+        )
+        settings = status.settings
+        syncMethod = status.method
         applyChrome()
-        if let days = settings.autoDelete.days {
-            let cutoff = Date().addingTimeInterval(-Double(days) * 86_400)
-            _ = ClipstashLibrary.store.deleteUnpinned(olderThan: cutoff)
-        }
-        if hasFullAccess && settings.keyboardAutoSave {
-            _ = PasteboardCapture.captureCurrent(source: .keyboard)
-        }
         reloadList()
     }
 
@@ -334,7 +345,7 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
             textDocumentProxy.insertText(output)
             lastDocumentSpace = nil
             tapFeedback()
-            footerLabel.text = ClipstashLibrary.location.mode == .appGroup ? "Shared history" : "Saved in the keyboard"
+            footerLabel.text = syncMethod.footer
         }
     }
 
@@ -361,9 +372,7 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
         searchButton.tintColor = searching ? Palette.copper : accent
         spaceButton.tintColor = Palette.ink
         view.backgroundColor = Palette.background
-        footerLabel.text = settings.keyboardAutoSave
-            ? (ClipstashLibrary.location.mode == .appGroup ? "Shared history" : "Saved in the keyboard")
-            : "Auto-save is off"
+        footerLabel.text = settings.keyboardAutoSave ? syncMethod.footer : "\(syncMethod.footer) · auto-save off"
     }
 
     private func tapFeedback() {
