@@ -302,6 +302,36 @@ final class ImportAndProfileTests: XCTestCase {
         XCTAssertEqual(merged[0].id, "b")
     }
 
+    func testProfileGroupsAreSortedBeforeTheBuiltInID() {
+        let ids = SharedContainer.uniqueGroupIDs([
+            "group.6ef0eec058c5e0fa.5",
+            "group.6ef0eec058c5e0fa.1",
+            "group.6ef0eec058c5e0fa.3"
+        ]).sorted() + [SharedContainer.preferredGroupID]
+        XCTAssertEqual(ids, [
+            "group.6ef0eec058c5e0fa.1",
+            "group.6ef0eec058c5e0fa.3",
+            "group.6ef0eec058c5e0fa.5",
+            "group.app.clipstash.shared"
+        ])
+    }
+
+    func testWildcardKeychainGroupUsesTheTeamPrefix() {
+        let candidates = SharedContainer.keychainCandidates(
+            accessGroups: ["4M85UAP28X.*", "com.apple.token"],
+            teamPrefix: "4M85UAP28X"
+        )
+        XCTAssertEqual(candidates, ["4M85UAP28X.clipstash.shared"])
+    }
+
+    func testExtensionLooksTwoLevelsUpForTheApp() {
+        let appex = URL(fileURLWithPath: "/tmp/Payload/Clipstash.app/PlugIns/ClipstashKeyboard.appex")
+        let app = SharedContainer.containingAppBundleURL(from: appex)
+        XCTAssertEqual(app?.lastPathComponent, "Clipstash.app")
+        let main = URL(fileURLWithPath: "/tmp/Payload/Clipstash.app")
+        XCTAssertNil(SharedContainer.containingAppBundleURL(from: main))
+    }
+
     func testTeamPrefixFromProvisioningProfile() {
         let plist = """
         <?xml version="1.0" encoding="UTF-8"?>

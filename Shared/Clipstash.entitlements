@@ -8,7 +8,7 @@
 	</array>
 	<key>keychain-access-groups</key>
 	<array>
-		<string>$(AppIdentifierPrefix)com.clipstash.shared</string>
+		<string>$(AppIdentifierPrefix)clipstash.shared</string>
 	</array>
 </dict>
 </plist>

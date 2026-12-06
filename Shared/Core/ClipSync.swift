@@ -6,18 +6,25 @@ enum SyncMethod: String, Equatable {
     case keychain
     case local
 
-    var footer: String {
+    func footer(group: String?) -> String {
         switch self {
-        case .appGroup, .keychain: return "Synced with app"
-        case .local: return "Saved in the keyboard"
+        case .appGroup:
+            return group.map { "Synced with app\n\($0)" } ?? "Synced with app"
+        case .keychain:
+            return group.map { "Synced with app\n\($0)" } ?? "Synced with app"
+        case .local:
+            return "Saved in the keyboard"
         }
     }
 
-    var diagnostic: String {
+    func diagnostic(group: String?) -> String {
         switch self {
-        case .appGroup: return "Shared folder"
-        case .keychain: return "Keychain"
-        case .local: return "This app only"
+        case .appGroup:
+            return group.map { "Shared folder \($0)" } ?? "Shared folder"
+        case .keychain:
+            return group.map { "Keychain \($0)" } ?? "Keychain"
+        case .local:
+            return "This app only"
         }
     }
 }
@@ -69,17 +76,17 @@ enum HistoryMerge {
 enum ClipSync {
     static let sharedGroupSuffix = "com.clipstash.shared"
 
-    static func synchronize(store: ClipStore, appGroup: Bool) -> (method: SyncMethod, settings: AppSettings) {
+    static func synchronize(store: ClipStore, appGroupID: String?) -> (method: SyncMethod, settings: AppSettings) {
         let group = KeychainVault.sharedGroup()
         let method: SyncMethod
-        if appGroup {
+        if appGroupID != nil {
             method = .appGroup
         } else if group != nil {
             method = .keychain
         } else {
             method = .local
         }
-        let settings = mergeSettings(directory: store.directory, group: group)
+        let settings = mergeSettings(directory: store.directory, suite: appGroupID, group: group)
         if let group {
             let local = store.syncSnapshots()
             let remote = KeychainVault.loadHistory(group: group)
@@ -95,25 +102,25 @@ enum ClipSync {
     }
 
     /// Writes the local library to the keychain without pulling remote clips back in.
-    static func publish(store: ClipStore, settings: AppSettings, appGroup: Bool) -> SyncMethod {
+    static func publish(store: ClipStore, settings: AppSettings, appGroupID: String?) -> SyncMethod {
         let group = KeychainVault.sharedGroup()
         if let group {
             let outbound = HistoryMerge.union(local: store.syncSnapshots(), remote: [], limit: 200)
             KeychainVault.saveHistory(outbound, group: group)
             KeychainVault.saveSettings(settings, group: group)
         }
-        if appGroup { return .appGroup }
+        if appGroupID != nil { return .appGroup }
         return group == nil ? .local : .keychain
     }
 
-    private static func mergeSettings(directory: URL, group: String?) -> AppSettings {
-        let local = AppSettings.load(from: directory)
+    private static func mergeSettings(directory: URL, suite: String?, group: String?) -> AppSettings {
+        let local = AppSettings.load(from: directory, suite: suite)
         guard let group, let remote = KeychainVault.loadSettings(group: group) else {
             if let group { KeychainVault.saveSettings(local, group: group) }
             return local
         }
         if remote.updatedAt > local.updatedAt {
-            remote.save(to: directory)
+            remote.save(to: directory, suite: suite)
             return remote
         }
         KeychainVault.saveSettings(local, group: group)
@@ -180,13 +187,21 @@ enum KeychainVault {
     }
 
     private static func discoverGroup() -> String? {
-        var candidates: [String] = []
-        if let prefix = teamPrefix() {
-            candidates.append("\(prefix).\(ClipSync.sharedGroupSuffix)")
+        var accessGroups: [String] = []
+        var prefix: String?
+        for bundle in SharedContainer.provisionBundles(startingFrom: .main) {
+            guard let url = bundle.url(forResource: "embedded", withExtension: "mobileprovision"),
+                  let data = try? Data(contentsOf: url) else { continue }
+            accessGroups.append(contentsOf: SharedContainer.keychainAccessGroups(inProvisionData: data))
+            if prefix == nil { prefix = SharedContainer.teamPrefix(inProvisionData: data) }
         }
-        candidates.append(ClipSync.sharedGroupSuffix)
-        if let probed = probeDefaultGroup(), probed.contains(ClipSync.sharedGroupSuffix) {
-            candidates.append(probed)
+        var candidates = SharedContainer.keychainCandidates(accessGroups: accessGroups, teamPrefix: prefix)
+        if let probed = probeDefaultGroup() {
+            let bundleID = Bundle.main.bundleIdentifier ?? ""
+            let privateToThisBundle = !bundleID.isEmpty && probed.contains(bundleID) && !probed.contains("clipstash.shared")
+            if !privateToThisBundle {
+                candidates.append(probed)
+            }
         }
         var seen = Set<String>()
         for candidate in candidates where seen.insert(candidate).inserted {

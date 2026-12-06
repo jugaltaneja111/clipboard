@@ -14,14 +14,34 @@ struct ResolvedStore: Equatable {
 enum SharedContainer {
     static let preferredGroupID = "group.app.clipstash.shared"
 
+    /// Profile groups first, sorted so the app and extensions choose the same one, then the built-in id.
     static func candidateGroupIDs(bundle: Bundle = .main) -> [String] {
-        var ids: [String] = []
-        ids.append(contentsOf: groups(inProvisionOf: bundle))
+        var fromProfiles: [String] = []
+        for candidate in provisionBundles(startingFrom: bundle) {
+            fromProfiles.append(contentsOf: groups(inProvisionOf: candidate))
+        }
+        var ids = uniqueGroupIDs(fromProfiles).sorted()
         if let listed = bundle.object(forInfoDictionaryKey: "ALTAppGroups") as? [String] {
             ids.append(contentsOf: listed)
         }
         ids.append(preferredGroupID)
         return uniqueGroupIDs(ids)
+    }
+
+    /// An extension bundle lives in App.app/PlugIns/Extension.appex. Two levels up is the app.
+    static func containingAppBundleURL(from bundleURL: URL) -> URL? {
+        let appURL = bundleURL.deletingLastPathComponent().deletingLastPathComponent()
+        guard appURL.pathExtension == "app", appURL.standardizedFileURL != bundleURL.standardizedFileURL else { return nil }
+        return appURL
+    }
+
+    static func provisionBundles(startingFrom bundle: Bundle) -> [Bundle] {
+        var bundles = [bundle]
+        if let appURL = containingAppBundleURL(from: bundle.bundleURL),
+           let appBundle = Bundle(url: appURL) {
+            bundles.append(appBundle)
+        }
+        return bundles
     }
 
     static func uniqueGroupIDs(_ ids: [String]) -> [String] {
@@ -43,6 +63,27 @@ enum SharedContainer {
         guard let entitlements = entitlements(inProvisionData: data),
               let groups = entitlements["com.apple.security.application-groups"] as? [String] else { return [] }
         return uniqueGroupIDs(groups)
+    }
+
+    static func keychainAccessGroups(inProvisionData data: Data) -> [String] {
+        guard let entitlements = entitlements(inProvisionData: data),
+              let groups = entitlements["keychain-access-groups"] as? [String] else { return [] }
+        return groups
+    }
+
+    /// `TEAMID.*` in a profile means the shared item should live at `TEAMID.clipstash.shared`.
+    static func keychainCandidates(accessGroups: [String], teamPrefix: String?) -> [String] {
+        var candidates: [String] = []
+        for entry in accessGroups where entry.hasSuffix(".*") {
+            let team = String(entry.dropLast(2))
+            if isTeamID(team) {
+                candidates.append("\(team).clipstash.shared")
+            }
+        }
+        if let teamPrefix, isTeamID(teamPrefix) {
+            candidates.append("\(teamPrefix).clipstash.shared")
+        }
+        return uniqueGroupIDs(candidates)
     }
 
     /// The 10-character team ID Sideloadly puts in front of keychain groups.

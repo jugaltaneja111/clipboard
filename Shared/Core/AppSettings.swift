@@ -99,20 +99,37 @@ struct AppSettings: Codable, Equatable {
 
     static let fileName = "settings.json"
 
-    static func load(from directory: URL) -> AppSettings {
-        let url = directory.appendingPathComponent(fileName)
-        guard let data = try? Data(contentsOf: url) else { return AppSettings() }
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .secondsSince1970
-        return (try? decoder.decode(AppSettings.self, from: data)) ?? AppSettings()
+    static func load(from directory: URL, suite: String? = nil) -> AppSettings {
+        let file = decode(try? Data(contentsOf: directory.appendingPathComponent(fileName)))
+        let defaults = suite.flatMap { UserDefaults(suiteName: $0) }?.data(forKey: fileName)
+        let fromSuite = decode(defaults)
+        switch (file, fromSuite) {
+        case let (saved?, shared?) where shared.updatedAt > saved.updatedAt:
+            return shared
+        case let (saved?, _):
+            return saved
+        case let (nil, shared?):
+            return shared
+        default:
+            return AppSettings()
+        }
     }
 
-    func save(to directory: URL) {
-        let url = directory.appendingPathComponent(Self.fileName)
+    func save(to directory: URL, suite: String? = nil) {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .secondsSince1970
         guard let data = try? encoder.encode(self) else { return }
-        try? data.write(to: url, options: .atomic)
+        try? data.write(to: directory.appendingPathComponent(Self.fileName), options: .atomic)
+        if let suite, let defaults = UserDefaults(suiteName: suite) {
+            defaults.set(data, forKey: Self.fileName)
+        }
+    }
+
+    private static func decode(_ data: Data?) -> AppSettings? {
+        guard let data else { return nil }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .secondsSince1970
+        return try? decoder.decode(AppSettings.self, from: data)
     }
 
     init() {}

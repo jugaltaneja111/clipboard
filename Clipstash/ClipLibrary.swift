@@ -13,12 +13,18 @@ final class ClipLibrary: ObservableObject {
 
     let store: ClipStore
     let storageMode: ResolvedStore.Mode
+    let sharedFolderID: String?
     private var toastToken = 0
 
-    init(store: ClipStore = ClipstashLibrary.store, mode: ResolvedStore.Mode = ClipstashLibrary.location.mode) {
+    init(
+        store: ClipStore = ClipstashLibrary.store,
+        mode: ResolvedStore.Mode = ClipstashLibrary.location.mode,
+        sharedFolderID: String? = ClipstashLibrary.location.groupID
+    ) {
         self.store = store
         self.storageMode = mode
-        self.settings = AppSettings.load(from: store.directory)
+        self.sharedFolderID = sharedFolderID
+        self.settings = AppSettings.load(from: store.directory, suite: sharedFolderID)
         self.didOnboard = store.boolFlag("didOnboard")
         superInitSync()
     }
@@ -31,8 +37,19 @@ final class ClipLibrary: ObservableObject {
     var count: Int { store.count() }
     var sharesHistory: Bool { syncMethod != .local }
 
+    var syncDetail: String {
+        switch syncMethod {
+        case .appGroup:
+            return syncMethod.diagnostic(group: sharedFolderID)
+        case .keychain:
+            return syncMethod.diagnostic(group: KeychainVault.sharedGroup())
+        case .local:
+            return syncMethod.diagnostic(group: nil)
+        }
+    }
+
     func synchronize() {
-        let status = ClipSync.synchronize(store: store, appGroup: storageMode == .appGroup)
+        let status = ClipSync.synchronize(store: store, appGroupID: sharedFolderID)
         settings = status.settings
         syncMethod = status.method
         reload()
@@ -40,7 +57,7 @@ final class ClipLibrary: ObservableObject {
     }
 
     private func publish() {
-        syncMethod = ClipSync.publish(store: store, settings: settings, appGroup: storageMode == .appGroup)
+        syncMethod = ClipSync.publish(store: store, settings: settings, appGroupID: sharedFolderID)
         reload()
         syncSpotlight()
     }
@@ -56,7 +73,7 @@ final class ClipLibrary: ObservableObject {
     func update(_ body: (inout AppSettings) -> Void) {
         body(&settings)
         settings.updatedAt = Date()
-        settings.save(to: store.directory)
+        settings.save(to: store.directory, suite: sharedFolderID)
         synchronize()
     }
 

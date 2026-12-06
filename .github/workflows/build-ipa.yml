@@ -46,7 +46,7 @@ jobs:
 
           Download **Clipstash.ipa** from the assets below. Install steps are in the [README](https://github.com/jugaltaneja111/clipboard/blob/main/README.md).
 
-          1.0.3 shares text clips and settings with the keyboard through the keychain when a free Apple ID has no App Group. Keep extensions installed, and do not remove the keychain entitlement.
+          1.0.3 shares history with the keyboard. A free Sideloadly Apple ID uses the keychain. A paid certificate that includes App Groups, including Feather or ESign, uses the group from the installed profile. Keep extensions and PlugIns. Do not remove them.
           EOF
           if gh release view v1.0.3 >/dev/null 2>&1; then
             gh release delete v1.0.3 --yes --cleanup-tag

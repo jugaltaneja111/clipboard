@@ -50,7 +50,7 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
         if hasFullAccess {
             let primed = ClipSync.synchronize(
                 store: ClipstashLibrary.store,
-                appGroup: ClipstashLibrary.location.mode == .appGroup
+                appGroupID: ClipstashLibrary.location.groupID
             )
             settings = primed.settings
             if settings.keyboardAutoSave {
@@ -61,7 +61,7 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
         }
         let status = ClipSync.synchronize(
             store: ClipstashLibrary.store,
-            appGroup: ClipstashLibrary.location.mode == .appGroup
+            appGroupID: ClipstashLibrary.location.groupID
         )
         settings = status.settings
         syncMethod = status.method
@@ -198,9 +198,10 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
     }
 
     private func buildFooter() {
-        footerLabel.font = .systemFont(ofSize: 11, weight: .medium)
+        footerLabel.font = .systemFont(ofSize: 10, weight: .medium)
         footerLabel.textColor = Palette.muted
         footerLabel.textAlignment = .center
+        footerLabel.numberOfLines = 2
         footerLabel.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(footerLabel)
     }
@@ -242,7 +243,7 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
             footerLabel.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             footerLabel.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             footerLabel.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -2),
-            footerLabel.heightAnchor.constraint(equalToConstant: 18)
+            footerLabel.heightAnchor.constraint(equalToConstant: 28)
         ])
     }
 
@@ -345,7 +346,7 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
             textDocumentProxy.insertText(output)
             lastDocumentSpace = nil
             tapFeedback()
-            footerLabel.text = syncMethod.footer
+            footerLabel.text = syncMethod.footer(group: syncGroup)
         }
     }
 
@@ -372,7 +373,19 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
         searchButton.tintColor = searching ? Palette.copper : accent
         spaceButton.tintColor = Palette.ink
         view.backgroundColor = Palette.background
-        footerLabel.text = settings.keyboardAutoSave ? syncMethod.footer : "\(syncMethod.footer) · auto-save off"
+        let status = syncMethod.footer(group: syncGroup)
+        footerLabel.text = settings.keyboardAutoSave ? status : "\(status) · auto-save off"
+    }
+
+    private var syncGroup: String? {
+        switch syncMethod {
+        case .appGroup:
+            return ClipstashLibrary.location.groupID
+        case .keychain:
+            return KeychainVault.sharedGroup()
+        case .local:
+            return nil
+        }
     }
 
     private func tapFeedback() {
