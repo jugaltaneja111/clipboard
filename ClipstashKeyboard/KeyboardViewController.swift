@@ -24,9 +24,13 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
     private var pinnedOnly = false
     private var queryHeight: NSLayoutConstraint?
     private var keysHeight: NSLayoutConstraint?
+    private var settings = AppSettings()
+    private var lastDocumentSpace: Date?
+    private let spaceButton = UIButton(type: .system)
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        settings = AppSettings.load(from: ClipstashLibrary.store.directory)
         view.backgroundColor = Palette.background
         let height = view.heightAnchor.constraint(equalToConstant: 292)
         height.priority = UILayoutPriority(750)
@@ -37,12 +41,18 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
         buildFooter()
         layoutChrome()
         updateSearchVisibility()
-        footerLabel.text = ClipstashLibrary.location.mode == .appGroup ? "Shared history" : "Saved in the keyboard"
+        applyChrome()
     }
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
-        if hasFullAccess {
+        settings = AppSettings.load(from: ClipstashLibrary.store.directory)
+        applyChrome()
+        if let days = settings.autoDelete.days {
+            let cutoff = Date().addingTimeInterval(-Double(days) * 86_400)
+            _ = ClipstashLibrary.store.deleteUnpinned(olderThan: cutoff)
+        }
+        if hasFullAccess && settings.keyboardAutoSave {
             _ = PasteboardCapture.captureCurrent(source: .keyboard)
         }
         reloadList()
@@ -59,6 +69,12 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
         titleLabel.font = .systemFont(ofSize: 17, weight: .bold)
         titleLabel.textColor = Palette.ink
         titleLabel.setContentHuggingPriority(.defaultLow, for: .horizontal)
+
+        spaceButton.setTitle("space", for: .normal)
+        spaceButton.titleLabel?.font = .systemFont(ofSize: 15, weight: .semibold)
+        spaceButton.accessibilityLabel = "Space"
+        spaceButton.addTarget(self, action: #selector(insertSpace), for: .touchUpInside)
+        spaceButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 52).isActive = true
 
         pinButton.setImage(UIImage(systemName: "pin"), for: .normal)
         pinButton.tintColor = Palette.copper
@@ -77,6 +93,7 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
         header.spacing = 4
         header.addArrangedSubview(globeButton)
         header.addArrangedSubview(titleLabel)
+        header.addArrangedSubview(spaceButton)
         header.addArrangedSubview(pinButton)
         header.addArrangedSubview(searchButton)
         header.translatesAutoresizingMaskIntoConstraints = false
@@ -312,9 +329,46 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
             return
         }
         if let text = clip.pasteText {
-            textDocumentProxy.insertText(text)
+            let before = textDocumentProxy.documentContextBeforeInput
+            let output = ClipInsert.spaced(text, before: before, enabled: settings.smartSpacing)
+            textDocumentProxy.insertText(output)
+            lastDocumentSpace = nil
+            tapFeedback()
             footerLabel.text = ClipstashLibrary.location.mode == .appGroup ? "Shared history" : "Saved in the keyboard"
         }
+    }
+
+    @objc private func insertSpace() {
+        let now = Date()
+        if settings.doubleSpacePeriod,
+           let last = lastDocumentSpace,
+           now.timeIntervalSince(last) < 0.45 {
+            textDocumentProxy.deleteBackward()
+            textDocumentProxy.insertText(". ")
+            lastDocumentSpace = nil
+        } else {
+            textDocumentProxy.insertText(" ")
+            lastDocumentSpace = now
+        }
+        tapFeedback()
+    }
+
+    private func applyChrome() {
+        overrideUserInterfaceStyle = settings.theme.interfaceStyle
+        let accent = settings.accent.uiColor
+        view.tintColor = accent
+        globeButton.tintColor = accent
+        searchButton.tintColor = searching ? Palette.copper : accent
+        spaceButton.tintColor = Palette.ink
+        view.backgroundColor = Palette.background
+        footerLabel.text = settings.keyboardAutoSave
+            ? (ClipstashLibrary.location.mode == .appGroup ? "Shared history" : "Saved in the keyboard")
+            : "Auto-save is off"
+    }
+
+    private func tapFeedback() {
+        guard settings.haptics else { return }
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
     }
 }
 

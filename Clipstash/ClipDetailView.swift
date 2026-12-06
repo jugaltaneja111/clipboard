@@ -7,6 +7,7 @@ struct ClipDetailView: View {
     let clip: ClipRecord
     @State private var renaming = false
     @State private var renameText = ""
+    @State private var confirmingDelete = false
 
     var body: some View {
         NavigationStack {
@@ -28,6 +29,13 @@ struct ClipDetailView: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
                 }
+            }
+            .confirmationDialog("Delete this clip?", isPresented: $confirmingDelete, titleVisibility: .visible) {
+                Button("Delete", role: .destructive) {
+                    library.delete(clip)
+                    dismiss()
+                }
+                Button("Cancel", role: .cancel) {}
             }
             .alert("Rename clip", isPresented: $renaming) {
                 TextField("Name", text: $renameText)
@@ -95,8 +103,12 @@ struct ClipDetailView: View {
                 renaming = true
             }
             actionButton("Delete", systemImage: "trash", role: .destructive) {
-                library.delete(clip)
-                dismiss()
+                if library.settings.askBeforeDeleting {
+                    confirmingDelete = true
+                } else {
+                    library.delete(clip)
+                    dismiss()
+                }
             }
         }
     }

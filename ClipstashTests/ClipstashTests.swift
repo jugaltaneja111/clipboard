@@ -224,6 +224,61 @@ final class ImportAndProfileTests: XCTestCase {
         )
     }
 
+    func testSettingsRoundTrip() {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        var settings = AppSettings()
+        settings.theme = .dark
+        settings.accent = .ocean
+        settings.autoDelete = .week
+        settings.spotlight = true
+        settings.save(to: directory)
+        let loaded = AppSettings.load(from: directory)
+        XCTAssertEqual(loaded, settings)
+        XCTAssertEqual(AppSettings.load(from: directory.appendingPathComponent("missing")), AppSettings())
+    }
+
+    func testAutoDeleteKeepsPinnedClips() {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let store = ClipStore(directory: directory)
+        guard case .saved(let old) = store.capture(ClipDraft(text: "old note", imageJPEG: nil, suggestedTitle: nil, source: .app)),
+              case .saved(let pinned) = store.capture(ClipDraft(text: "keep me", imageJPEG: nil, suggestedTitle: nil, source: .app)),
+              case .saved = store.capture(ClipDraft(text: "fresh", imageJPEG: nil, suggestedTitle: nil, source: .app)) else {
+            return XCTFail("expected saves")
+        }
+        store.setPinned(id: pinned.id, pinned: true)
+        store.updateCreatedAt(id: old.id, date: Date().addingTimeInterval(-10 * 86_400))
+        store.updateCreatedAt(id: pinned.id, date: Date().addingTimeInterval(-10 * 86_400))
+        let removed = store.deleteUnpinned(olderThan: Date().addingTimeInterval(-7 * 86_400))
+        XCTAssertEqual(removed, 1)
+        let remaining = Set(store.fetch(filter: .all, query: "").map(\.text))
+        XCTAssertEqual(remaining, ["keep me", "fresh"])
+    }
+
+    func testSmartSpacingOnlyBetweenWords() {
+        XCTAssertEqual(ClipInsert.spaced("world", before: "hello", enabled: true), " world")
+        XCTAssertEqual(ClipInsert.spaced("world", before: "hello ", enabled: true), "world")
+        XCTAssertEqual(ClipInsert.spaced("world", before: "hello", enabled: false), "world")
+    }
+
+    func testCodesStayOutOfSpotlight() {
+        let code = ClipClassifier.classify(text: "482913", hasImage: false, suggestedTitle: nil)
+        let record = ClipRecord(
+            id: "1", createdAt: Date(), text: "482913", imageFilename: nil,
+            category: code.category, userTitle: nil, autoTitle: code.autoTitle,
+            isPinned: false, contentHash: "x", source: .app, url: nil, host: nil,
+            phone: nil, email: nil, address: nil, code: code.code
+        )
+        XCTAssertTrue(ClipPrivacy.isSensitive(record))
+        let note = ClipRecord(
+            id: "2", createdAt: Date(), text: "buy milk", imageFilename: nil,
+            category: .text, userTitle: nil, autoTitle: "buy milk",
+            isPinned: false, contentHash: "y", source: .app, url: nil, host: nil,
+            phone: nil, email: nil, address: nil, code: nil
+        )
+        XCTAssertFalse(ClipPrivacy.isSensitive(note))
+    }
+
     func testSharedLinkUsesTheTitleAndTheURL() {
         let draft = ClipContent.makeDraft(
             text: "Pricing",

@@ -10,13 +10,13 @@ struct ClipstashApp: App {
         appearance.configureWithOpaqueBackground()
         appearance.backgroundColor = Palette.background
         appearance.shadowColor = .clear
-        let largeFont = UIFont.systemFont(ofSize: 34, weight: .bold).rounded()
-        appearance.largeTitleTextAttributes = [
-            .font: largeFont,
-            .foregroundColor: Palette.ink
-        ]
         appearance.titleTextAttributes = [
-            .foregroundColor: Palette.ink
+            .foregroundColor: UIColor.label,
+            .font: UIFont.systemFont(ofSize: 17, weight: .semibold)
+        ]
+        appearance.largeTitleTextAttributes = [
+            .foregroundColor: UIColor.label,
+            .font: UIFont.systemFont(ofSize: 17, weight: .semibold)
         ]
         UINavigationBar.appearance().standardAppearance = appearance
         UINavigationBar.appearance().scrollEdgeAppearance = appearance
@@ -34,12 +34,5 @@ struct ClipstashApp: App {
                 .tint(AppTheme.forest)
                 .onOpenURL { library.importURL($0) }
         }
-    }
-}
-
-private extension UIFont {
-    func rounded() -> UIFont {
-        guard let descriptor = fontDescriptor.withDesign(.rounded) else { return self }
-        return UIFont(descriptor: descriptor, size: pointSize)
     }
 }

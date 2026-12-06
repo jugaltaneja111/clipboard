@@ -9,6 +9,8 @@ struct HistoryView: View {
     @State private var renameText = ""
     @State private var renaming = false
     @State private var confirmingDeleteAll = false
+    @State private var settingsPresented = false
+    @State private var pendingDelete: ClipRecord?
 
     var body: some View {
         NavigationStack {
@@ -28,10 +30,22 @@ struct HistoryView: View {
             }
             .background(AppTheme.background)
             .navigationTitle("Clipstash")
-            .navigationBarTitleDisplayMode(.large)
+            .navigationBarTitleDisplayMode(.inline)
             .searchable(text: $library.query, prompt: "Search clips")
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .principal) {
+                    Text("Clipstash")
+                        .font(.headline)
+                        .foregroundStyle(AppTheme.ink)
+                        .accessibilityAddTraits(.isHeader)
+                }
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    Button {
+                        settingsPresented = true
+                    } label: {
+                        Image(systemName: "gearshape")
+                    }
+                    .accessibilityLabel("Settings")
                     Button {
                         guidePresented = true
                     } label: {
@@ -48,6 +62,9 @@ struct HistoryView: View {
             .sheet(isPresented: $guidePresented) {
                 GuideView(confirmingDeleteAll: $confirmingDeleteAll)
             }
+            .sheet(isPresented: $settingsPresented) {
+                SettingsView()
+            }
             .sheet(item: $detail) { clip in
                 ClipDetailView(clip: clip)
             }
@@ -61,6 +78,17 @@ struct HistoryView: View {
                 Button("Cancel", role: .cancel) {}
             } message: {
                 Text("This name is only a label. Copying still uses the original clip.")
+            }
+            .confirmationDialog("Delete this clip?", isPresented: Binding(
+                get: { pendingDelete != nil },
+                set: { if !$0 { pendingDelete = nil } }
+            ), titleVisibility: .visible) {
+                Button("Delete", role: .destructive) {
+                    if let pendingDelete {
+                        library.delete(pendingDelete)
+                    }
+                }
+                Button("Cancel", role: .cancel) {}
             }
             .confirmationDialog("Delete every clip?", isPresented: $confirmingDeleteAll, titleVisibility: .visible) {
                 Button("Delete all", role: .destructive) { library.deleteAll() }
@@ -165,7 +193,7 @@ struct HistoryView: View {
         }
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
             Button(role: .destructive) {
-                library.delete(clip)
+                delete(clip)
             } label: {
                 Label("Delete", systemImage: "trash")
             }
@@ -194,7 +222,7 @@ struct HistoryView: View {
             if let urlString = clip.url, let url = URL(string: urlString) {
                 Link(destination: url) { Label("Open Link", systemImage: "safari") }
             }
-            Button(role: .destructive) { library.delete(clip) } label: {
+            Button(role: .destructive) { delete(clip) } label: {
                 Label("Delete", systemImage: "trash")
             }
         }
@@ -213,7 +241,7 @@ struct HistoryView: View {
                             .padding(.horizontal, 12)
                             .padding(.vertical, 8)
                             .foregroundStyle(selected ? AppTheme.background : AppTheme.ink)
-                            .background(selected ? AppTheme.forest : AppTheme.card, in: Capsule())
+                            .background(selected ? Color(uiColor: library.settings.accent.uiColor) : AppTheme.card, in: Capsule())
                             .overlay {
                                 if !selected {
                                     Capsule().stroke(AppTheme.line, lineWidth: 1)
@@ -285,6 +313,14 @@ struct HistoryView: View {
                 .background(.ultraThinMaterial, in: Capsule())
                 .padding(.bottom, 24)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
+        }
+    }
+
+    private func delete(_ clip: ClipRecord) {
+        if library.settings.askBeforeDeleting {
+            pendingDelete = clip
+        } else {
+            library.delete(clip)
         }
     }
 

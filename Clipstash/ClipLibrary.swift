@@ -8,6 +8,7 @@ final class ClipLibrary: ObservableObject {
     @Published var filter: ClipFilter = .all
     @Published var toast: String?
     @Published private(set) var didOnboard: Bool
+    @Published private(set) var settings: AppSettings
 
     let store: ClipStore
     let storageMode: ResolvedStore.Mode
@@ -16,8 +17,11 @@ final class ClipLibrary: ObservableObject {
     init(store: ClipStore = ClipstashLibrary.store, mode: ResolvedStore.Mode = ClipstashLibrary.location.mode) {
         self.store = store
         self.storageMode = mode
+        self.settings = AppSettings.load(from: store.directory)
         self.didOnboard = store.boolFlag("didOnboard")
+        purgeExpired()
         reload()
+        syncSpotlight()
     }
 
     var openError: String? { store.openError }
@@ -28,9 +32,25 @@ final class ClipLibrary: ObservableObject {
         clips = store.fetch(filter: filter, query: query)
     }
 
-    func captureFromForeground(force: Bool = false) {
-        _ = PasteboardCapture.captureCurrent(source: .app, force: force, store: store)
+    func allClips() -> [ClipRecord] {
+        store.fetch(filter: .all, query: "")
+    }
+
+    func update(_ body: (inout AppSettings) -> Void) {
+        body(&settings)
+        settings.save(to: store.directory)
+        purgeExpired()
         reload()
+        syncSpotlight()
+    }
+
+    func captureFromForeground(force: Bool = false) {
+        purgeExpired()
+        if force || settings.captureOnOpen {
+            _ = PasteboardCapture.captureCurrent(source: .app, force: force, store: store)
+        }
+        reload()
+        syncSpotlight()
     }
 
     func importURL(_ url: URL) {
@@ -88,11 +108,15 @@ final class ClipLibrary: ObservableObject {
             }
         }
         reload()
+        syncSpotlight()
     }
 
     func copy(_ clip: ClipRecord) {
         let data = store.imageURL(for: clip).flatMap { try? Data(contentsOf: $0) }
         PasteboardCapture.write(clip, imageData: data, store: store)
+        if settings.haptics {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        }
         showToast(clip.category == .image && clip.pasteText == nil ? "Image copied" : "Copied")
     }
 
@@ -104,8 +128,12 @@ final class ClipLibrary: ObservableObject {
 
     func togglePin(_ clip: ClipRecord) {
         store.setPinned(id: clip.id, pinned: !clip.isPinned)
+        if settings.haptics {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        }
         showToast(clip.isPinned ? "Unpinned" : "Pinned")
         reload()
+        syncSpotlight()
     }
 
     func rename(_ clip: ClipRecord, to title: String) {
@@ -117,12 +145,24 @@ final class ClipLibrary: ObservableObject {
         store.delete(id: clip.id)
         showToast("Deleted")
         reload()
+        syncSpotlight()
     }
 
     func deleteAll() {
         store.deleteAll()
         showToast("History cleared")
         reload()
+        syncSpotlight()
+    }
+
+    private func purgeExpired() {
+        guard let days = settings.autoDelete.days else { return }
+        let cutoff = Date().addingTimeInterval(-Double(days) * 86_400)
+        _ = store.deleteUnpinned(olderThan: cutoff)
+    }
+
+    private func syncSpotlight() {
+        ClipSpotlight.sync(clips: allClips(), enabled: settings.spotlight)
     }
 
     func finishOnboarding() {

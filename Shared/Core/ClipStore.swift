@@ -97,6 +97,30 @@ final class ClipStore {
         }
     }
 
+    /// Removes unpinned clips older than `cutoff`. Pinned clips stay.
+    func deleteUnpinned(olderThan cutoff: Date) -> Int {
+        queue.sync {
+            let names = textColumn(
+                "SELECT image_filename FROM clips WHERE is_pinned = 0 AND created_at < ? AND image_filename IS NOT NULL",
+                binds: [.double(cutoff.timeIntervalSince1970)]
+            )
+            let removed = step(
+                "DELETE FROM clips WHERE is_pinned = 0 AND created_at < ?",
+                binds: [.double(cutoff.timeIntervalSince1970)]
+            )
+            guard removed else { return 0 }
+            let count = Int(sqlite3_changes(db))
+            for name in names { removeImage(name) }
+            return count
+        }
+    }
+
+    func updateCreatedAt(id: String, date: Date) {
+        queue.sync {
+            _ = step("UPDATE clips SET created_at = ? WHERE id = ?", binds: [.double(date.timeIntervalSince1970), .text(id)])
+        }
+    }
+
     func deleteAll() {
         queue.sync {
             _ = step("DELETE FROM clips", binds: [])
@@ -378,6 +402,18 @@ final class ClipStore {
         bind(binds, to: statement)
         let status = sqlite3_step(statement)
         return status == SQLITE_DONE || status == SQLITE_ROW
+    }
+
+    private func textColumn(_ sql: String, binds: [Bind]) -> [String] {
+        var statement: OpaquePointer?
+        guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK else { return [] }
+        defer { sqlite3_finalize(statement) }
+        bind(binds, to: statement)
+        var values: [String] = []
+        while sqlite3_step(statement) == SQLITE_ROW {
+            if let value = columnText(statement, 0) { values.append(value) }
+        }
+        return values
     }
 
     private func singleText(_ sql: String, binds: [Bind]) -> String? {

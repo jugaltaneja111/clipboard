@@ -1,5 +1,15 @@
 import SwiftUI
 
+extension ThemeChoice {
+    var colorScheme: ColorScheme? {
+        switch self {
+        case .system: return nil
+        case .light: return .light
+        case .dark: return .dark
+        }
+    }
+}
+
 struct RootView: View {
     @EnvironmentObject private var library: ClipLibrary
     @Environment(\.scenePhase) private var scenePhase
@@ -14,6 +24,8 @@ struct RootView: View {
                 }
             }
         }
+        .tint(Color(uiColor: library.settings.accent.uiColor))
+        .preferredColorScheme(library.settings.theme.colorScheme)
         .onAppear {
             ClipstashShortcuts.updateAppShortcutParameters()
         }
