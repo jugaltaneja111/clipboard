@@ -182,10 +182,10 @@ enum KeychainVault {
     private static func discoverGroup() -> String? {
         var candidates: [String] = []
         if let prefix = teamPrefix() {
-            candidates.append("\(prefix).\(sharedGroupSuffix)")
+            candidates.append("\(prefix).\(ClipSync.sharedGroupSuffix)")
         }
-        candidates.append(sharedGroupSuffix)
-        if let probed = probeDefaultGroup(), probed.contains(sharedGroupSuffix) {
+        candidates.append(ClipSync.sharedGroupSuffix)
+        if let probed = probeDefaultGroup(), probed.contains(ClipSync.sharedGroupSuffix) {
             candidates.append(probed)
         }
         var seen = Set<String>()
