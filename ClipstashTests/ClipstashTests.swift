@@ -1,0 +1,223 @@
+import XCTest
+
+final class ClipClassifierTests: XCTestCase {
+    func testPlainText() {
+        let result = ClipClassifier.classify(text: "Hello there", hasImage: false, suggestedTitle: nil)
+        XCTAssertEqual(result.category, .text)
+        XCTAssertEqual(result.autoTitle, "Hello there")
+    }
+
+    func testLinkTitleComesFromThePathAndHost() {
+        let result = ClipClassifier.classify(text: "https://www.example.com/pricing-plans", hasImage: false, suggestedTitle: nil)
+        XCTAssertEqual(result.category, .link)
+        XCTAssertEqual(result.host, "example.com")
+        XCTAssertTrue(result.autoTitle.localizedCaseInsensitiveContains("pricing"))
+        XCTAssertTrue(result.autoTitle.contains("example.com"))
+        XCTAssertEqual(result.url, "https://www.example.com/pricing-plans")
+    }
+
+    func testBareDomainIsALink() {
+        let result = ClipClassifier.classify(text: "www.example.com", hasImage: false, suggestedTitle: nil)
+        XCTAssertEqual(result.category, .link)
+        XCTAssertEqual(result.host, "example.com")
+    }
+
+    func testSuggestedLinkTitleWins() {
+        let result = ClipClassifier.classify(text: "https://example.com/a", hasImage: false, suggestedTitle: "Example page")
+        XCTAssertEqual(result.category, .link)
+        XCTAssertEqual(result.autoTitle, "Example page")
+    }
+
+    func testEmail() {
+        let result = ClipClassifier.classify(text: "Ada@Example.com", hasImage: false, suggestedTitle: nil)
+        XCTAssertEqual(result.category, .email)
+        XCTAssertEqual(result.email, "Ada@Example.com")
+    }
+
+    func testPhone() {
+        let result = ClipClassifier.classify(text: "+1 (415) 555-2671", hasImage: false, suggestedTitle: nil)
+        XCTAssertEqual(result.category, .phone)
+        XCTAssertEqual(result.phone, "+1 (415) 555-2671")
+    }
+
+    func testTenDigitsAreAPhoneNotACode() {
+        let result = ClipClassifier.classify(text: "4155552671", hasImage: false, suggestedTitle: nil)
+        XCTAssertEqual(result.category, .phone)
+    }
+
+    func testShortDigitsAreACode() {
+        let result = ClipClassifier.classify(text: "482913", hasImage: false, suggestedTitle: nil)
+        XCTAssertEqual(result.category, .code)
+        XCTAssertEqual(result.code, "482913")
+    }
+
+    func testGroupedCode() {
+        let result = ClipClassifier.classify(text: "482-913", hasImage: false, suggestedTitle: nil)
+        XCTAssertEqual(result.category, .code)
+        XCTAssertEqual(result.code, "482913")
+    }
+
+    func testVerificationSentenceIsACode() {
+        let text = "Your verification code is 482913"
+        let result = ClipClassifier.classify(text: text, hasImage: false, suggestedTitle: nil)
+        XCTAssertEqual(result.category, .code)
+        XCTAssertEqual(result.code, "482913")
+    }
+
+    func testAddress() {
+        let text = "1 Infinite Loop, Cupertino, CA 95014"
+        let result = ClipClassifier.classify(text: text, hasImage: false, suggestedTitle: nil)
+        XCTAssertEqual(result.category, .address, "classified as \(result.category.rawValue) address=\(result.address ?? "nil")")
+    }
+
+    func testImageOnly() {
+        let result = ClipClassifier.classify(text: nil, hasImage: true, suggestedTitle: nil)
+        XCTAssertEqual(result.category, .image)
+        XCTAssertEqual(result.autoTitle, "Image")
+    }
+
+    func testSentenceWithAnEmailStaysTextButKeepsTheAddress() {
+        let result = ClipClassifier.classify(text: "Write to ada@example.com tomorrow", hasImage: false, suggestedTitle: nil)
+        XCTAssertEqual(result.category, .text)
+        XCTAssertEqual(result.email, "ada@example.com")
+    }
+}
+
+final class ClipStoreTests: XCTestCase {
+    private var directory: URL!
+    private var store: ClipStore!
+
+    override func setUp() {
+        super.setUp()
+        directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        store = ClipStore(directory: directory)
+        XCTAssertNil(store.openError)
+    }
+
+    override func tearDown() {
+        store = nil
+        try? FileManager.default.removeItem(at: directory)
+        super.tearDown()
+    }
+
+    func testSavesAndSkipsOnlyTheConsecutiveDuplicate() {
+        XCTAssertEqual(saved("Alpha"), 1)
+        guard case .duplicate = store.capture(draft("Alpha")) else {
+            return XCTFail("expected a consecutive duplicate")
+        }
+        XCTAssertEqual(store.count(), 1)
+        XCTAssertEqual(saved("Beta"), 2)
+        XCTAssertEqual(saved("Alpha"), 3)
+    }
+
+    func testWhitespaceIsNotStored() {
+        guard case .empty = store.capture(draft("  \n  ")) else {
+            return XCTFail("expected empty")
+        }
+        XCTAssertEqual(store.count(), 0)
+    }
+
+    func testSearchIsCaseInsensitiveAndPinSortsFirst() {
+        _ = saved("Hello market")
+        _ = saved("Other note")
+        let first = store.fetch(filter: .all, query: "").first
+        store.setPinned(id: first?.id ?? "", pinned: false)
+        let all = store.fetch(filter: .all, query: "")
+        store.setPinned(id: all.last?.id ?? "", pinned: true)
+        let ordered = store.fetch(filter: .all, query: "")
+        XCTAssertEqual(ordered.first?.isPinned, true)
+        let found = store.fetch(filter: .all, query: "HELLO")
+        XCTAssertEqual(found.count, 1)
+        XCTAssertEqual(found.first?.text, "Hello market")
+    }
+
+    func testRenameAndDeleteImage() {
+        let outcome = store.capture(ClipDraft(text: nil, imageJPEG: Data("image-bytes".utf8), suggestedTitle: nil, source: .share))
+        guard case .saved(let clip) = outcome else { return XCTFail("expected save") }
+        XCTAssertEqual(clip.category, .image)
+        let url = store.imageURL(for: clip)
+        XCTAssertEqual(try Data(contentsOf: url!), Data("image-bytes".utf8))
+        store.rename(id: clip.id, title: "Booth photo")
+        let renamed = store.fetch(filter: .all, query: "").first
+        XCTAssertEqual(renamed?.displayTitle, "Booth photo")
+        store.delete(id: clip.id)
+        XCTAssertEqual(store.count(), 0)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url!.path))
+    }
+
+    func testCategoriesRoundTripThroughTheStore() {
+        _ = saved("https://example.com/news")
+        _ = saved("ada@example.com")
+        _ = saved("482913")
+        let clips = store.fetch(filter: .all, query: "")
+        XCTAssertEqual(Set(clips.map(\.category)), Set([.link, .email, .code]))
+    }
+
+    private func draft(_ text: String) -> ClipDraft {
+        ClipDraft(text: text, imageJPEG: nil, suggestedTitle: nil, source: .app)
+    }
+
+    @discardableResult
+    private func saved(_ text: String) -> Int {
+        let outcome = store.capture(draft(text))
+        guard case .saved = outcome else {
+            XCTFail("expected to save \(text)")
+            return store.count()
+        }
+        return store.count()
+    }
+}
+
+final class ImportAndProfileTests: XCTestCase {
+    func testImportURLRoundTrip() {
+        let url = ImportURL.make(text: "café & co", title: "Note", url: "https://example.com/a?b=1", includePasteboard: true)
+        let payload = url.flatMap(ImportURL.parse)
+        XCTAssertEqual(payload?.text, "café & co")
+        XCTAssertEqual(payload?.title, "Note")
+        XCTAssertEqual(payload?.url, "https://example.com/a?b=1")
+        XCTAssertEqual(payload?.expectsPasteboard, true)
+    }
+
+    func testLongTextFallsBackToThePasteboardFlag() {
+        let long = String(repeating: "a", count: 7_000)
+        let url = ImportURL.make(text: long, title: nil, url: nil, includePasteboard: false)
+        let payload = url.flatMap(ImportURL.parse)
+        XCTAssertNil(payload?.text)
+        XCTAssertEqual(payload?.expectsPasteboard, true)
+    }
+
+    func testReadsAppGroupFromAProvisioningProfileBlob() {
+        let plist = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+        <plist version="1.0"><dict>
+        <key>Entitlements</key><dict>
+        <key>com.apple.security.application-groups</key>
+        <array><string>group.app.clipstash.shared.TEAMID</string></array>
+        </dict></dict></plist>
+        """
+        var data = Data("binary-prefix".utf8)
+        data.append(contentsOf: Data(plist.utf8))
+        data.append(contentsOf: [0, 1, 2, 255])
+        XCTAssertEqual(SharedContainer.groups(inProvisionData: data), ["group.app.clipstash.shared.TEAMID"])
+    }
+
+    func testDropsPlaceholderGroupIDs() {
+        XCTAssertEqual(
+            SharedContainer.uniqueGroupIDs(["group.ok", "$(AppIdentifierPrefix)group.bad", "group.ok", ""]),
+            ["group.ok"]
+        )
+    }
+
+    func testSharedLinkUsesTheTitleAndTheURL() {
+        let draft = ClipContent.makeDraft(
+            text: "Pricing",
+            url: URL(string: "https://example.com/pricing"),
+            suggestedTitle: nil,
+            imageJPEG: nil,
+            source: .share
+        )
+        XCTAssertEqual(draft?.text, "https://example.com/pricing")
+        XCTAssertEqual(draft?.suggestedTitle, "Pricing")
+    }
+}

@@ -1,0 +1,108 @@
+import SwiftUI
+import UIKit
+
+@MainActor
+final class ClipLibrary: ObservableObject {
+    @Published private(set) var clips: [ClipRecord] = []
+    @Published var query = ""
+    @Published var filter: ClipFilter = .all
+    @Published var toast: String?
+    @Published private(set) var didOnboard: Bool
+
+    let store: ClipStore
+    let storageMode: ResolvedStore.Mode
+    private var toastToken = 0
+
+    init(store: ClipStore = ClipstashLibrary.store, mode: ResolvedStore.Mode = ClipstashLibrary.location.mode) {
+        self.store = store
+        self.storageMode = mode
+        self.didOnboard = store.boolFlag("didOnboard")
+        reload()
+    }
+
+    var openError: String? { store.openError }
+    var count: Int { store.count() }
+    var sharesHistory: Bool { storageMode == .appGroup }
+
+    func reload() {
+        clips = store.fetch(filter: filter, query: query)
+    }
+
+    func captureFromForeground(force: Bool = false) {
+        _ = PasteboardCapture.captureCurrent(source: .app, force: force, store: store)
+        reload()
+    }
+
+    func importURL(_ url: URL) {
+        guard let payload = ImportURL.parse(url) else { return }
+        let image = payload.expectsPasteboard ? PasteboardCapture.currentImageJPEG() : nil
+        let link = payload.url.flatMap(URL.init(string:))
+        if payload.text != nil || link != nil || image != nil {
+            if let draft = ClipContent.makeDraft(
+                text: payload.text,
+                url: link,
+                suggestedTitle: payload.title,
+                imageJPEG: image,
+                source: .share
+            ) {
+                _ = store.capture(draft)
+            }
+        } else if payload.expectsPasteboard {
+            _ = PasteboardCapture.captureCurrent(source: .share, force: true, store: store)
+        }
+        reload()
+    }
+
+    func copy(_ clip: ClipRecord) {
+        let data = store.imageURL(for: clip).flatMap { try? Data(contentsOf: $0) }
+        PasteboardCapture.write(clip, imageData: data, store: store)
+        showToast(clip.category == .image && clip.pasteText == nil ? "Image copied" : "Copied")
+    }
+
+    func copyText(_ text: String) {
+        UIPasteboard.general.string = text
+        store.setLastPasteboardChangeCount(UIPasteboard.general.changeCount)
+        showToast("Copied")
+    }
+
+    func togglePin(_ clip: ClipRecord) {
+        store.setPinned(id: clip.id, pinned: !clip.isPinned)
+        showToast(clip.isPinned ? "Unpinned" : "Pinned")
+        reload()
+    }
+
+    func rename(_ clip: ClipRecord, to title: String) {
+        store.rename(id: clip.id, title: title)
+        reload()
+    }
+
+    func delete(_ clip: ClipRecord) {
+        store.delete(id: clip.id)
+        showToast("Deleted")
+        reload()
+    }
+
+    func deleteAll() {
+        store.deleteAll()
+        showToast("History cleared")
+        reload()
+    }
+
+    func finishOnboarding() {
+        store.setFlag("didOnboard", true)
+        didOnboard = true
+        captureFromForeground(force: true)
+    }
+
+    func showToast(_ message: String) {
+        toast = message
+        toastToken += 1
+        let token = toastToken
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_600_000_000)
+            if self.toastToken == token {
+                self.toast = nil
+            }
+        }
+    }
+}

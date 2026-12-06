@@ -1,1 +1,131 @@
-# clipboard
+# Clipstash
+
+Clipstash is an iPhone clipboard history app. It keeps text, links, and pictures you copy, on the phone itself. There is no account, no ads, no paywall, and the app does not connect to the internet.
+
+iPhone does not let any app watch the clipboard in the background. Clipstash saves a clip only when one of these happens:
+
+- You open Clipstash, or switch back to it.
+- You open the Clipstash keyboard.
+- You share text, a link, or a picture into Clipstash.
+- You run the **Save Clipboard** shortcut from Back Tap, the Action Button, or Siri. That shortcut is meant to run without bringing Clipstash to the front.
+
+Tap a clip to copy it again. You can search, filter, pin, rename, and delete. Phone numbers can start a call, email addresses can start a message, addresses can open in Maps, and links can open in Safari.
+
+## Download the app
+
+1. Open the [Releases page](https://github.com/jugaltaneja111/clipboard/releases).
+2. Open the latest release, named **Clipstash 1.0.0**.
+3. Under **Assets**, download **Clipstash.ipa**.
+
+That file is not signed with a paid Apple certificate. [Sideloadly](https://sideloadly.io) signs it with your Apple ID when you install it. You do not need a paid Apple Developer account.
+
+You can also download the same file from a green GitHub Actions run: open the **Actions** tab, open the **Build unsigned IPA** workflow, open a successful run, and download the **Clipstash-ipa** artifact. The Releases page is the easier place.
+
+## Install with Sideloadly on Windows
+
+You need a Windows PC, a USB cable, and a free Apple ID that you control. Turn on two-factor authentication for that Apple ID if it is not already on. Sideloadly will ask for the Apple ID password and for the verification code Apple sends to your other devices. That login goes to Apple. Clipstash never sees it.
+
+1. Download Sideloadly for Windows from [sideloadly.io](https://sideloadly.io) and install it.
+2. If Sideloadly does not see the iPhone, install **iTunes for Windows from Apple’s website**, not the iTunes app from the Microsoft Store. Then restart the PC. Connect the iPhone, and tap **Trust** when the phone asks.
+3. On the iPhone, if you can already see it, turn on Developer Mode: **Settings → Privacy & Security → Developer Mode → On**, then restart the phone and confirm. If the switch is missing, do the install below first. The switch often appears after that, and you turn it on before the app will open.
+4. Open Sideloadly. Drag **Clipstash.ipa** into the window. Choose your iPhone.
+5. Open Sideloadly’s advanced options.
+   - Leave **Remove Extensions** unchecked. The keyboard and the share sheet are extensions. Removing them deletes those features.
+   - Set a bundle ID you can remember, for example `com.yourname.clipstash`. A bundle ID is the private name iPhone uses for this install. It is not the name on the home screen. Write it down and use the **same** one every time you re-sign. A different bundle ID is a different app, and the old history stays with the old install.
+   - You can turn on automatic refresh so the PC re-signs the app before it expires, when the phone is connected by USB or Wi-Fi.
+6. Enter the Apple ID and click **Start**. If Apple shows a verification code on your other device, type it into Sideloadly.
+7. When Sideloadly says the install finished, go to the iPhone: **Settings → General → VPN & Device Management**. Tap the Apple ID email you used, then tap **Trust**.
+8. Open Clipstash. If iPhone says the developer is not trusted, repeat the previous step. If it says Developer Mode is required, use the switch in step 3, restart, and open Clipstash again.
+
+## Every 7 days
+
+A free Apple ID signature lasts **7 days**. After that, Clipstash stops opening until you sign it again.
+
+Connect the iPhone and install the same **Clipstash.ipa** again in Sideloadly, with the **same Apple ID** and the **same bundle ID**. Do not delete Clipstash first. Installing over the existing app keeps the history. Automatic refresh in Sideloadly does this for you when the computer is on and the phone is connected.
+
+A paid Apple Developer account ($99 a year) makes the signature last up to a year. Clipstash itself does not require one.
+
+## Turn on the keyboard
+
+The keyboard types a saved clip into whatever text field you are using. It needs **Full Access**. Without that, iPhone does not let a keyboard read the clipboard or the saved list.
+
+1. Open **Settings**.
+2. Tap **General**, then **Keyboard**, then **Keyboards**.
+3. Tap **Add New Keyboard**.
+4. Under **Third-Party Keyboards**, tap **Clipstash**.
+5. Tap **Clipstash** in the keyboard list.
+6. Turn on **Allow Full Access**, then tap **Allow**.
+
+While you are typing, touch and hold the globe key and choose Clipstash. The globe key on the Clipstash keyboard switches back to your other keyboard. You can also tap the globe until Clipstash appears.
+
+In the Clipstash keyboard, pinned clips are listed first. Tap the magnifying glass to search. Tap a clip to insert it. Pictures cannot be typed into a text field, so tapping a picture copies it. Paste it into the app yourself. The status line says **Image copied. Paste it to insert.**
+
+## Allow paste
+
+The first time Clipstash reads the clipboard, iPhone asks permission.
+
+1. Open Clipstash and tap **Allow** if it asks to paste from another app.
+2. If you chose **Don't Allow Paste**, open **Settings → Clipstash → Paste from Other Apps → Allow**.
+
+That settings row appears only after Clipstash has tried to read the clipboard. You may also see a small “Pasted from Clipstash” banner. That is iPhone’s own notice. Clipstash is not sending the clip anywhere.
+
+## Save Clipboard shortcut
+
+Open Clipstash once so iPhone registers the shortcut. Then you can run **Save Clipboard** without opening the app:
+
+- **Back Tap:** Settings → Accessibility → Touch → Back Tap → Double Tap or Triple Tap → Shortcuts → **Save Clipboard**.
+- **Action Button** (iPhone 15 Pro and newer): Settings → Action Button → swipe to Shortcut → choose **Save Clipboard**.
+- **Siri:** say “Save clipboard in Clipstash.”
+
+If iPhone blocks the read, the shortcut says so. Set **Paste from Other Apps** to **Allow**, or open Clipstash and it will save whatever is copied.
+
+## Share sheet
+
+In Safari, Photos, Mail, or another app, tap **Share**, then **Clipstash**. If you don’t see it, scroll the row of apps to the end, tap **More**, and turn Clipstash on.
+
+Clipstash accepts text, links, and pictures. It does not download a web page to get its title. The name you see is the site address, or a title the share sheet already included.
+
+## What works with a free Apple ID
+
+Sideloadly can install the app, the keyboard, and the share sheet with a free Apple ID. A few Apple limits still apply:
+
+- The signature expires every **7 days**. Re-sign as described above.
+- A free Apple ID can have only **3 sideloaded apps** installed on the phone at the same time. Clipstash counts as one. If the install says the device has reached the maximum, delete another sideloaded app. Do not delete Clipstash if you want to keep its history.
+- A free Apple ID can register only about **10 app IDs every 7 days**. The keyboard and the share sheet can count as extra IDs. If Apple says the maximum App ID limit has been reached, wait until the week rolls over and try again. You cannot delete those IDs yourself. Leave **Remove Extensions** off.
+- **Shared history needs an App Group.** Apple’s free signing profiles, as Sideloadly writes them, do not keep that permission. Sideloadly removes it so the app can still install. Clipstash is built for that:
+  - The app, the share sheet, and the Save Clipboard shortcut still share **one** list.
+  - The keyboard keeps its **own** list of clips it has seen. It will not show older items that were saved only inside the app, and the app will not show older items that were saved only from the keyboard, unless that item is still on the clipboard the next time you open the app.
+  - The screen **How it works** (the question mark) says whether shared history is on or off.
+- A paid Apple Developer account can use an App Group. SideStore, AltStore, and Impactor can register it when the account is allowed to. They often rename the group with your team ID. Clipstash reads the name from the install, so you do not edit it by hand. After that, the question-mark screen should say shared history is on, and the keyboard, the share sheet, and the app use one list.
+- If Clipstash flashes and closes the instant you open it, install it again and let Sideloadly remove unsupported entitlements if it offers to. The app is meant to open either way.
+
+## If something goes wrong
+
+- **The iPhone does not appear in Sideloadly.** Install Apple’s iTunes from apple.com, not the Microsoft Store. Trust the computer on the phone. Try another USB cable or port.
+- **Untrusted Developer.** Settings → General → VPN & Device Management → your Apple ID → Trust.
+- **Developer Mode.** Settings → Privacy & Security → Developer Mode. Restart the phone.
+- **Maximum number of installed apps.** A free Apple ID allows 3 sideloaded apps. Remove one you are not using.
+- **Maximum App ID limit.** Wait 7 days, or use a different Apple ID. Do not remove Clipstash’s extensions.
+- **The keyboard is missing.** Install again with **Remove Extensions** turned off, then add the keyboard in Settings.
+- **The keyboard says it needs Full Access.** Settings → General → Keyboard → Keyboards → Clipstash → Allow Full Access.
+- **Nothing is saved when you open the app.** Settings → Clipstash → Paste from Other Apps → Allow.
+- **History disappeared after a refresh.** The bundle ID or the Apple ID changed, so iPhone installed a second copy. Use the original bundle ID and Apple ID next time.
+
+## Privacy
+
+Clips stay in Clipstash’s private storage on the iPhone. The app does not have a server. Very large pictures are stored with the long side reduced to 1600 pixels, and a single text clip is shortened after 200,000 characters, so one copy cannot fill the phone. The keyboard shows pinned clips plus the 250 most recent matches, because a keyboard is only given a small amount of memory. The app list itself is not capped.
+
+Your own encrypted iPhone backup can include this history. That backup belongs to you. Clipstash does not sync through an account.
+
+## For developers
+
+The Xcode project is generated from `project.yml` with [XcodeGen](https://github.com/yonaskolb/XcodeGen). It is not committed. The app target is iOS 17 and embeds a keyboard extension and a share extension. Shared Swift lives in `Shared/Core` (the database, categories, and import URL) and `Shared/UI` (pasteboard and colors).
+
+GitHub Actions runs `.github/workflows/build-ipa.yml` on a Mac. It runs the unit tests, builds Release with `CODE_SIGNING_ALLOWED=NO`, then ad-hoc signs the app and both extensions with `Shared/Clipstash.entitlements` and zips `Payload/` into `Clipstash.ipa`. The ad-hoc signature is not an Apple Developer signature. It only keeps the App Group entitlement visible so a signer that supports App Groups can register `group.app.clipstash.shared`. Sideloadly replaces the signature.
+
+On a Mac you can repeat that with:
+
+```bash
+brew install xcodegen
+bash scripts/build-ipa.sh
+```

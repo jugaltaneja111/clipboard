@@ -1,0 +1,59 @@
+name: Build unsigned IPA
+
+on:
+  push:
+    branches:
+      - main
+      - "cursor/**"
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: clipstash-ipa-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - name: Check out the repo
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Test, build, and package the IPA
+        run: bash scripts/build-ipa.sh
+
+      - name: Upload the IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: Clipstash-ipa
+          path: Clipstash.ipa
+          if-no-files-found: error
+
+      - name: Publish the GitHub Release
+        if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cat > release-notes.md << 'EOF'
+          # Clipstash 1.0.0
+
+          Unsigned iPhone app. Sideloadly signs it with your Apple ID.
+
+          Download **Clipstash.ipa** from the assets below. The install steps, the 7-day refresh, the keyboard, and the free Apple ID limits are in the [README](https://github.com/jugaltaneja111/clipboard/blob/main/README.md).
+
+          Clipstash keeps clipboard history on the iPhone. It does not use the network, an account, ads, or a paywall.
+          EOF
+          if gh release view v1.0.0 >/dev/null 2>&1; then
+            gh release delete v1.0.0 --yes --cleanup-tag
+          fi
+          gh release create v1.0.0 Clipstash.ipa \
+            --target "${GITHUB_SHA}" \
+            --title "Clipstash 1.0.0" \
+            --notes-file release-notes.md
