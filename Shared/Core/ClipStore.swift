@@ -32,6 +32,8 @@ final class ClipStore {
     private let queue = DispatchQueue(label: "app.clipstash.store")
     private let sqliteTransient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
 
+    private static let recentDuplicateWindow: TimeInterval = 5
+
     private let selectColumns = """
     id, created_at, text_content, image_filename, category, user_title, auto_title, \
     is_pinned, content_hash, source, url, host, phone, email, address, code
@@ -337,7 +339,11 @@ final class ClipStore {
                 "SELECT content_hash FROM clips ORDER BY created_at DESC LIMIT 1",
                 binds: []
             )
-            if latest == hash {
+            let recentSame = singleText(
+                "SELECT id FROM clips WHERE content_hash = ? AND created_at >= ? LIMIT 1",
+                binds: [.text(hash), .double(created.addingTimeInterval(-recentDuplicateWindow).timeIntervalSince1970)]
+            )
+            if latest == hash || recentSame != nil {
                 try exec("COMMIT")
                 return .duplicate
             }

@@ -1,4 +1,3 @@
-import UniformTypeIdentifiers
 import XCTest
 
 final class ClipClassifierTests: XCTestCase {
@@ -108,6 +107,13 @@ final class ClipStoreTests: XCTestCase {
         }
         XCTAssertEqual(store.count(), 1)
         XCTAssertEqual(saved("Beta"), 2)
+        guard case .duplicate = store.capture(draft("Alpha")) else {
+            return XCTFail("expected the same text within a few seconds to be skipped")
+        }
+        XCTAssertEqual(store.count(), 2)
+        if let alpha = store.fetch(filter: .all, query: "").first(where: { $0.text == "Alpha" }) {
+            store.updateCreatedAt(id: alpha.id, date: Date().addingTimeInterval(-10))
+        }
         XCTAssertEqual(saved("Alpha"), 3)
     }
 
@@ -446,28 +452,36 @@ final class ImportAndProfileTests: XCTestCase {
         XCTAssertEqual(snapshot.lastHash, "hash")
     }
 
-    func testShortcutInputReadsTextWithoutThePasteboard() {
-        let clip = ShortcutInput.clip(text: nil, fileData: Data("hello".utf8), typeIdentifier: UTType.plainText.identifier)
+    func testShortcutInputKeepsPlainText() {
+        let clip = ShortcutInput.clip(text: "hello", url: nil, imageData: nil)
         XCTAssertEqual(clip?.text, "hello")
-        XCTAssertNil(clip?.imageJPEG)
+        XCTAssertNil(clip?.url)
     }
 
-    func testShortcutInputReadsALink() {
-        let clip = ShortcutInput.clip(text: nil, fileData: Data("https://example.com/a".utf8), typeIdentifier: UTType.url.identifier)
-        XCTAssertEqual(clip?.text, "https://example.com/a")
-        XCTAssertEqual(clip?.url?.absoluteString, "https://example.com/a")
+    func testShortcutInputSavesASingleURLAsTheLink() {
+        let clip = ShortcutInput.clip(text: "https://x.com/someone/status/1", url: nil, imageData: nil)
+        XCTAssertEqual(clip?.text, "https://x.com/someone/status/1")
+        XCTAssertEqual(clip?.url?.absoluteString, "https://x.com/someone/status/1")
         let draft = ClipContent.makeDraft(text: clip?.text, url: clip?.url, suggestedTitle: nil, imageJPEG: nil, source: .shortcut)
-        XCTAssertEqual(draft?.text, "https://example.com/a")
+        XCTAssertEqual(draft?.text, "https://x.com/someone/status/1")
     }
 
-    func testShortcutInputPrefersPassedText() {
-        let clip = ShortcutInput.clip(text: "from the action", fileData: Data("other".utf8), typeIdentifier: UTType.plainText.identifier)
-        XCTAssertEqual(clip?.text, "from the action")
+    func testShortcutInputPrefersTheURLOverFetchedPageText() {
+        let page = "Log inSign up Post Conversation See more posts from this thread"
+        let link = URL(string: "https://x.com/someone/status/1")
+        let clip = ShortcutInput.clip(text: page, url: link, imageData: nil)
+        XCTAssertEqual(clip?.text, "https://x.com/someone/status/1")
+        XCTAssertEqual(clip?.url, link)
+        let html = ShortcutInput.clip(text: "<html><head><title>Post</title></head><body>Login</body></html>", url: link, imageData: nil)
+        XCTAssertEqual(html?.url, link)
+        let note = ShortcutInput.clip(text: "Remember to buy milk", url: link, imageData: nil)
+        XCTAssertEqual(note?.text, "Remember to buy milk")
+        XCTAssertNil(note?.url)
     }
 
     func testShortcutInputIgnoresBlankText() {
-        XCTAssertNil(ShortcutInput.clip(text: "  ", fileData: nil, typeIdentifier: nil))
-        XCTAssertNil(ShortcutInput.clip(text: nil, fileData: nil, typeIdentifier: nil))
+        XCTAssertNil(ShortcutInput.clip(text: "  ", url: nil, imageData: nil))
+        XCTAssertNil(ShortcutInput.clip(text: nil, url: nil, imageData: nil))
     }
 
     func testSharedLinkUsesTheTitleAndTheURL() {

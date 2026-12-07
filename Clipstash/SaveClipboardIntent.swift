@@ -1,56 +1,49 @@
 import AppIntents
-import UniformTypeIdentifiers
 
 struct SaveClipboardIntent: AppIntent {
     static var title: LocalizedStringResource = "Save Clipboard"
-    static var description = IntentDescription("Saves text, a link, or a picture passed from Get Clipboard. It does not open Clipstash.")
+    static var description = IntentDescription("Saves text or a link from Get Clipboard without opening Clipstash. A copied link is saved as the address, not the web page.")
     static var openAppWhenRun: Bool = false
 
     static var parameterSummary: some ParameterSummary {
         Summary("Save \(\.$content) to Clipstash") {
-            \.$text
+            \.$picture
+            \.$link
         }
     }
 
+    /// Text, not a file. Shortcuts turns a URL into its address string and does not download the page.
     @Parameter(
         title: "Content",
-        description: "The Clipboard variable from Get Clipboard. Text, links, rich text, and pictures.",
-        supportedTypeIdentifiers: [
-            "public.text",
-            "public.plain-text",
-            "public.utf8-plain-text",
-            "public.rtf",
-            "public.html",
-            "public.url",
-            "public.image",
-            "public.jpeg",
-            "public.png",
-            "public.data"
-        ],
+        description: "The Clipboard variable from Get Clipboard. Text and links.",
         inputConnectionBehavior: .connectToPreviousIntentResult
     )
-    var content: IntentFile?
+    var content: String?
 
     @Parameter(
-        title: "Text",
-        description: "Text or a link, when Shortcuts passes the clipboard as text."
+        title: "Picture",
+        description: "A copied picture. Links are not accepted here.",
+        supportedTypeIdentifiers: ["public.image"],
+        inputConnectionBehavior: .default
     )
-    var text: String?
+    var picture: IntentFile?
+
+    @Parameter(
+        title: "Link",
+        description: "The copied address, if Shortcuts passes it separately from the text."
+    )
+    var link: URL?
 
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        if content != nil || ClipText.normalize(text) != nil {
-            let file = content
-            let fileData: Data?
-            if let file {
-                fileData = try file.data
+        let hasText = ClipText.normalize(content) != nil
+        if hasText || link != nil || picture != nil {
+            let imageData: Data?
+            if let picture {
+                imageData = try picture.data
             } else {
-                fileData = nil
+                imageData = nil
             }
-            let clip = ShortcutInput.clip(
-                text: text,
-                fileData: fileData,
-                typeIdentifier: file?.type?.identifier
-            )
+            let clip = ShortcutInput.clip(text: content, url: link, imageData: imageData)
             guard let clip else {
                 return .result(dialog: IntentDialog("Clipstash couldn't read that content."))
             }
@@ -83,7 +76,7 @@ struct SaveTextIntent: AppIntent {
     var text: String
 
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        let clip = ShortcutInput.clip(text: text, fileData: nil, typeIdentifier: nil)
+        let clip = ShortcutInput.clip(text: text, url: nil, imageData: nil)
         guard let clip else {
             return .result(dialog: IntentDialog("Nothing to save."))
         }

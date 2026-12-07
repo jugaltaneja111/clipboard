@@ -70,7 +70,7 @@ struct OnboardingView: View {
                     .font(.title2.weight(.bold))
                     .foregroundStyle(AppTheme.ink)
                     .padding(.top, 28)
-                Text("Get Clipboard, then the Clipstash action Save Clipboard, with Content set to Clipboard. Back Tap runs it without switching to Clipstash.")
+                Text("Get Clipboard, then Save Clipboard, with Content set to Clipboard. A copied link is saved as the address. Back Tap does not switch to Clipstash.")
                     .foregroundStyle(AppTheme.muted)
                 stepBlock("Back Tap", SetupGuide.shortcutRecipe)
                 stepBlock("Action Button", SetupGuide.actionButtonSteps)

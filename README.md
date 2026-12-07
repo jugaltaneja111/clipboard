@@ -14,7 +14,7 @@ Tap a clip to copy it again. You can search, filter, pin, rename, and delete. Ph
 ## Download the app
 
 1. Open the [Releases page](https://github.com/jugaltaneja111/clipboard/releases).
-2. Open the latest release, named **Clipstash 1.0.7**.
+2. Open the latest release, named **Clipstash 1.0.8**.
 3. Under **Assets**, download **Clipstash.ipa**.
 
 That file is not signed with a paid Apple certificate. [Sideloadly](https://sideloadly.io) signs it with your Apple ID when you install it. You do not need a paid Apple Developer account.
@@ -77,9 +77,10 @@ Open Clipstash once after installing so it can register its Shortcuts actions. T
 2. Tap the **plus** button in the top corner.
 3. Tap **Add Action**. Search for **Get Clipboard** and tap it.
 4. Tap **Add Action** again. Search for **Save Clipboard** and choose the **Clipstash** action.
-5. Tap **Content** and choose **Clipboard**. The line should read **Save Clipboard to Clipstash**.
-6. Tap the arrow on that action and turn off **Show When Run** if you do not want the “Saved to Clipstash” banner.
-7. Tap **Done**. Name the shortcut **Save Clipboard**.
+5. Tap **Content** and choose **Clipboard**. Content is a text field, so a copied link is saved as the address and the page is not downloaded. The line should read **Save Clipboard to Clipstash**.
+6. Leave **Picture** empty unless the copied item is a picture. For a picture, set **Picture** to **Clipboard**.
+7. Tap the arrow on that action and turn off **Show When Run** if you do not want the “Saved to Clipstash” banner.
+8. Tap **Done**. Name the shortcut **Save Clipboard**.
 
 Attach it to Back Tap:
 
@@ -88,7 +89,9 @@ Attach it to Back Tap:
 3. Tap **Double Tap** or **Triple Tap**.
 4. Under **Shortcuts**, tap **Save Clipboard**.
 
-Copy something, then double-tap or triple-tap the back of the iPhone. Clipstash saves the text, link, or picture and stays in the background. The keyboard shows it the next time it opens.
+If you already built this shortcut, open it and set **Content** to **Clipboard** again. The slot must be text, not a file.
+
+Copy something, then double-tap or triple-tap the back of the iPhone. Clipstash saves the text or the link and stays in the background. The keyboard shows it the next time it opens.
 
 Action Button, on iPhone 15 Pro and newer: Settings → Action Button → swipe to Shortcut → choose **Save Clipboard**.
 

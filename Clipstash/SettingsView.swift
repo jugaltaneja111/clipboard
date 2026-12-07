@@ -212,7 +212,7 @@ private struct ShortcutGuideView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("Get Clipboard, then Save Clipboard with Content set to Clipboard. Back Tap runs it without opening Clipstash. Turn off Show When Run to hide the banner.")
+                    Text("Get Clipboard, then Save Clipboard with Content set to Clipboard. Content is text, so a copied link stays a link. Back Tap does not open Clipstash. Turn off Show When Run to hide the banner.")
                         .foregroundStyle(AppTheme.muted)
                     ForEach(Array(SetupGuide.shortcutRecipe.enumerated()), id: \.offset) { index, step in
                         HStack(alignment: .firstTextBaseline, spacing: 10) {

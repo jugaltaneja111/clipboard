@@ -1,5 +1,4 @@
 import Foundation
-import UniformTypeIdentifiers
 
 enum ShortcutInput {
     struct Clip: Equatable {
@@ -8,61 +7,47 @@ enum ShortcutInput {
         var imageJPEG: Data?
     }
 
-    /// Turns Shortcuts input into a clip. A provided value is enough; the caller must not read the pasteboard.
-    static func clip(text: String?, fileData: Data?, typeIdentifier: String?) -> Clip? {
-        let explicit = ClipText.normalize(text)
-        let type = typeIdentifier.flatMap { UTType($0) }
-        var image: Data?
-        var fileText: String?
-        var fileURL: URL?
+    /// Shortcuts passes a copied link to a Text parameter as the URL string. It fetches the page only when the parameter is a file or rich text.
+    static func clip(text: String?, url: URL?, imageData: Data?) -> Clip? {
+        let chosen = chooseLink(text: text, url: url)
+        let image = imageData.flatMap { ImageTranscoder.jpegData(from: $0) }
+        if chosen.text == nil && image == nil { return nil }
+        return Clip(text: chosen.text, url: chosen.url, imageJPEG: image)
+    }
 
-        if let fileData, !fileData.isEmpty {
-            if isImage(fileData, type: type) {
-                image = ImageTranscoder.jpegData(from: fileData)
-            } else if let parsed = textContent(fileData, type: type) {
-                fileText = parsed.text
-                fileURL = parsed.url
-            }
+    /// A single URL is the link. Page text is dropped when a real URL was also passed in.
+    static func chooseLink(text: String?, url: URL?) -> (text: String?, url: URL?) {
+        let normalized = ClipText.normalize(text)
+        if let only = singleHTTPURL(in: normalized) {
+            return (only.absoluteString, only)
         }
-
-        let body = explicit ?? fileText
-        if body == nil && image == nil { return nil }
-        return Clip(text: body, url: explicit == nil ? fileURL : nil, imageJPEG: image)
-    }
-
-    private static func isImage(_ data: Data, type: UTType?) -> Bool {
-        if let type, type.conforms(to: .image) { return true }
-        if type != nil { return false }
-        return ImageTranscoder.jpegData(from: data) != nil
-    }
-
-    private static func textContent(_ data: Data, type: UTType?) -> (text: String?, url: URL?)? {
-        let parsed: String?
-        if let type, type.conforms(to: .rtf) || type.conforms(to: .rtfd) {
-            let documentType: NSAttributedString.DocumentType = type.conforms(to: .rtfd) ? .rtfd : .rtf
-            parsed = attributedString(data, documentType: documentType)
-        } else if let type, type.conforms(to: .html) {
-            parsed = attributedString(data, documentType: .html) ?? decodedText(data)
-        } else {
-            parsed = decodedText(data)
+        if let link = httpURL(url), looksLikeFetchedPage(normalized) || normalized == nil {
+            return (link.absoluteString, link)
         }
-        guard let text = ClipText.normalize(parsed) else { return nil }
-        let url = URL(string: text).flatMap { url -> URL? in
-            guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" else { return nil }
-            return url
+        return (normalized, nil)
+    }
+
+    static func singleHTTPURL(in text: String?) -> URL? {
+        guard let text, !text.contains(where: { $0.isWhitespace || $0.isNewline }) else { return nil }
+        return httpURL(URL(string: text))
+    }
+
+    static func looksLikeFetchedPage(_ text: String?) -> Bool {
+        guard let text else { return false }
+        let lower = text.lowercased()
+        if lower.contains("<html") || lower.contains("<!doctype") || lower.contains("<head")
+            || lower.contains("<body") || lower.contains("<meta") {
+            return true
         }
-        return (text, url)
+        let markers = ["log in", "sign up", "sign in"]
+        let hits = markers.filter { lower.contains($0) }.count
+        return hits >= 2 && text.count > 40
     }
 
-    private static func decodedText(_ data: Data) -> String? {
-        if let text = String(data: data, encoding: .utf8) { return text }
-        return String(data: data, encoding: .utf16)
-    }
-
-    private static func attributedString(_ data: Data, documentType: NSAttributedString.DocumentType) -> String? {
-        let options: [NSAttributedString.DocumentReadingOptionKey: Any] = [
-            .documentType: documentType
-        ]
-        return (try? NSAttributedString(data: data, options: options, documentAttributes: nil))?.string
+    private static func httpURL(_ url: URL?) -> URL? {
+        guard let url, let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https", url.host != nil else {
+            return nil
+        }
+        return url
     }
 }
