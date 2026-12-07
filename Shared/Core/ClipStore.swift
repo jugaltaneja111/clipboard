@@ -341,7 +341,7 @@ final class ClipStore {
             )
             let recentSame = singleText(
                 "SELECT id FROM clips WHERE content_hash = ? AND created_at >= ? LIMIT 1",
-                binds: [.text(hash), .double(created.addingTimeInterval(-recentDuplicateWindow).timeIntervalSince1970)]
+                binds: [.text(hash), .double(created.addingTimeInterval(-Self.recentDuplicateWindow).timeIntervalSince1970)]
             )
             if latest == hash || recentSame != nil {
                 try exec("COMMIT")
