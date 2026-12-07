@@ -99,9 +99,10 @@ final class ClipStore {
 
     func delete(id: String) {
         queue.sync {
-            let filename = singleText("SELECT image_filename FROM clips WHERE id = ?", binds: [.text(id)])
-            _ = step("DELETE FROM clips WHERE id = ?", binds: [.text(id)])
-            removeImage(filename)
+            if let hash = singleText("SELECT content_hash FROM clips WHERE id = ?", binds: [.text(id)]) {
+                upsertTombstoneOnQueue(hash: hash, deletedAt: Date())
+            }
+            removeClipOnQueue(id: id)
         }
     }
 
@@ -121,6 +122,10 @@ final class ClipStore {
                 binds: [.double(cutoff.timeIntervalSince1970)]
             )
             guard removed else { return [] }
+            let deletedAt = Date()
+            for hash in hashes {
+                upsertTombstoneOnQueue(hash: hash, deletedAt: deletedAt)
+            }
             for name in names { removeImage(name) }
             if !hashes.isEmpty { pendingDeletedHashes.formUnion(hashes) }
             return hashes
@@ -155,8 +160,10 @@ final class ClipStore {
 
     func applySyncClips(_ clips: [SyncClip]) -> Int {
         queue.sync {
+            let ledger = ledgerOnQueue()
             var added = 0
             for clip in clips {
+                if ledger.rejects(createdAt: clip.createdAt, contentHash: clip.contentHash) { continue }
                 if let id = singleText("SELECT id FROM clips WHERE content_hash = ? LIMIT 1", binds: [.text(clip.contentHash)]) {
                     if clip.isPinned {
                         _ = step("UPDATE clips SET is_pinned = 1 WHERE id = ?", binds: [.text(id)])
@@ -207,13 +214,38 @@ final class ClipStore {
 
     func deleteAll() {
         queue.sync {
-            _ = step("DELETE FROM clips", binds: [])
-            if let files = try? FileManager.default.contentsOfDirectory(at: imagesDirectory, includingPropertiesForKeys: nil) {
-                for file in files {
-                    try? FileManager.default.removeItem(at: file)
+            setMetaOnQueue("clearedAt", String(Date().timeIntervalSince1970))
+            discardClipsOnQueue()
+        }
+    }
+
+    /// Removes rows without recording a clear or a tombstone. Used after a legacy store has been copied.
+    func discardClips() {
+        queue.sync { discardClipsOnQueue() }
+    }
+
+    func deletionLedger() -> DeletionLedger {
+        queue.sync { ledgerOnQueue() }
+    }
+
+    func replaceLedger(_ ledger: DeletionLedger) {
+        queue.sync {
+            if let cleared = ledger.clearedAt {
+                let existing = clearedAtOnQueue()
+                if existing == nil || cleared > existing! {
+                    setMetaOnQueue("clearedAt", String(cleared.timeIntervalSince1970))
                 }
             }
+            for tomb in ledger.tombstones {
+                upsertTombstoneOnQueue(hash: tomb.contentHash, deletedAt: tomb.deletedAt)
+            }
+            pruneTombstonesOnQueue(now: Date())
+            dropRejectedOnQueue()
         }
+    }
+
+    func pruneTombstones(now: Date = Date()) {
+        queue.sync { pruneTombstonesOnQueue(now: now) }
     }
 
     func count() -> Int {
@@ -449,6 +481,14 @@ final class ClipStore {
             )
             """
         )
+        try exec(
+            """
+            CREATE TABLE IF NOT EXISTS tombstones (
+                content_hash TEXT PRIMARY KEY NOT NULL,
+                deleted_at REAL NOT NULL
+            )
+            """
+        )
     }
 
     private func metaOnQueue(_ key: String) -> String? {
@@ -460,6 +500,73 @@ final class ClipStore {
             "INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
             binds: [.text(key), .text(value)]
         )
+    }
+
+    private func removeClipOnQueue(id: String) {
+        let filename = singleText("SELECT image_filename FROM clips WHERE id = ?", binds: [.text(id)])
+        _ = step("DELETE FROM clips WHERE id = ?", binds: [.text(id)])
+        removeImage(filename)
+    }
+
+    private func discardClipsOnQueue() {
+        _ = step("DELETE FROM clips", binds: [])
+        if let files = try? FileManager.default.contentsOfDirectory(at: imagesDirectory, includingPropertiesForKeys: nil) {
+            for file in files {
+                try? FileManager.default.removeItem(at: file)
+            }
+        }
+    }
+
+    private func ledgerOnQueue() -> DeletionLedger {
+        DeletionLedger(tombstones: tombstonesOnQueue(), clearedAt: clearedAtOnQueue())
+    }
+
+    private func clearedAtOnQueue() -> Date? {
+        guard let raw = metaOnQueue("clearedAt"), let interval = TimeInterval(raw) else { return nil }
+        return Date(timeIntervalSince1970: interval)
+    }
+
+    private func tombstonesOnQueue() -> [DeletionTombstone] {
+        var statement: OpaquePointer?
+        guard sqlite3_prepare_v2(db, "SELECT content_hash, deleted_at FROM tombstones", -1, &statement, nil) == SQLITE_OK else { return [] }
+        defer { sqlite3_finalize(statement) }
+        var result: [DeletionTombstone] = []
+        while sqlite3_step(statement) == SQLITE_ROW {
+            guard let hash = columnText(statement, 0) else { continue }
+            result.append(DeletionTombstone(
+                contentHash: hash,
+                deletedAt: Date(timeIntervalSince1970: sqlite3_column_double(statement, 1))
+            ))
+        }
+        return result
+    }
+
+    private func upsertTombstoneOnQueue(hash: String, deletedAt: Date) {
+        _ = step(
+            """
+            INSERT INTO tombstones (content_hash, deleted_at) VALUES (?, ?)
+            ON CONFLICT(content_hash) DO UPDATE SET deleted_at = CASE
+                WHEN excluded.deleted_at > tombstones.deleted_at THEN excluded.deleted_at
+                ELSE tombstones.deleted_at
+            END
+            """,
+            binds: [.text(hash), .double(deletedAt.timeIntervalSince1970)]
+        )
+    }
+
+    private func pruneTombstonesOnQueue(now: Date) {
+        _ = step(
+            "DELETE FROM tombstones WHERE deleted_at < ?",
+            binds: [.double(DeletionLedger.pruneCutoff(now: now).timeIntervalSince1970)]
+        )
+    }
+
+    private func dropRejectedOnQueue() {
+        let ledger = ledgerOnQueue()
+        let records = fetchOnQueue(filter: .all, query: "", limit: nil, unpinnedOnly: false)
+        for record in records where ledger.rejects(createdAt: record.createdAt, contentHash: record.contentHash) {
+            removeClipOnQueue(id: record.id)
+        }
     }
 
     private func removeImage(_ filename: String?) {

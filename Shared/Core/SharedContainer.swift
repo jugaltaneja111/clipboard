@@ -131,10 +131,15 @@ enum StoreLocation {
                 return ResolvedStore(mode: .appGroup, directory: directory, groupID: id)
             }
         }
-        let local = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("Clipstash", isDirectory: true)
+        let local = sandboxDirectory(fileManager: fileManager)
         _ = prepare(local, fileManager: fileManager)
         return ResolvedStore(mode: .local, directory: local, groupID: nil)
+    }
+
+    /// The store this process used before an App Group was available.
+    static func sandboxDirectory(fileManager: FileManager = .default) -> URL {
+        fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Clipstash", isDirectory: true)
     }
 
     @discardableResult

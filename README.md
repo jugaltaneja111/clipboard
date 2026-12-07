@@ -14,7 +14,7 @@ Tap a clip to copy it again. You can search, filter, pin, rename, and delete. Ph
 ## Download the app
 
 1. Open the [Releases page](https://github.com/jugaltaneja111/clipboard/releases).
-2. Open the latest release, named **Clipstash 1.0.5**.
+2. Open the latest release, named **Clipstash 1.0.6**.
 3. Under **Assets**, download **Clipstash.ipa**.
 
 That file is not signed with a paid Apple certificate. [Sideloadly](https://sideloadly.io) signs it with your Apple ID when you install it. You do not need a paid Apple Developer account.

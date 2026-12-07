@@ -153,6 +153,59 @@ final class ClipStoreTests: XCTestCase {
         XCTAssertEqual(Set(clips.map(\.category)), Set([.link, .email, .code]))
     }
 
+    func testClearAllStaysEmptyWhenEveryOtherStoreIsMerged() {
+        _ = saved("one")
+        _ = saved("two")
+        _ = saved("three")
+        let stale = store.syncSnapshots()
+        store.deleteAll()
+
+        let legacy = ClipStore(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true))
+        _ = legacy.applySyncClips(stale)
+        let ledger = store.deletionLedger()
+        let merged = HistoryMerge.union(
+            local: store.syncSnapshots(),
+            remote: legacy.syncSnapshots() + stale,
+            ledger: ledger
+        )
+        XCTAssertTrue(merged.isEmpty)
+
+        ClipSync.reconcile(store: store, sources: [
+            HistorySource(clips: legacy.syncSnapshots(), ledger: legacy.deletionLedger()),
+            HistorySource(clips: stale, ledger: .empty)
+        ])
+        XCTAssertEqual(store.count(), 0)
+    }
+
+    func testSingleDeleteStaysDeletedWhenEveryOtherStoreIsMerged() {
+        _ = saved("one")
+        guard case .saved(let middle) = store.capture(draft("two")) else { return XCTFail("expected save") }
+        _ = saved("three")
+        let stale = store.syncSnapshots()
+        store.delete(id: middle.id)
+
+        let legacy = ClipStore(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true))
+        _ = legacy.applySyncClips(stale)
+        ClipSync.reconcile(store: store, sources: [
+            HistorySource(clips: legacy.syncSnapshots(), ledger: .empty),
+            HistorySource(clips: stale, ledger: .empty)
+        ])
+        XCTAssertEqual(Set(store.syncSnapshots().map(\.text)), ["one", "three"])
+
+        _ = saved("two")
+        ClipSync.reconcile(store: store, sources: [HistorySource(clips: stale, ledger: .empty)])
+        XCTAssertEqual(Set(store.syncSnapshots().map(\.text)), ["one", "two", "three"])
+    }
+
+    func testTombstonesExpireAfterNinetyDays() {
+        var ledger = DeletionLedger(
+            tombstones: [DeletionTombstone(contentHash: "old", deletedAt: Date().addingTimeInterval(-91 * 86_400))],
+            clearedAt: nil
+        )
+        ledger.prune()
+        XCTAssertTrue(ledger.tombstones.isEmpty)
+    }
+
     private func draft(_ text: String) -> ClipDraft {
         ClipDraft(text: text, imageJPEG: nil, suggestedTitle: nil, source: .app)
     }

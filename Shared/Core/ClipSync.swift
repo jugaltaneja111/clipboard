@@ -47,10 +47,69 @@ struct SyncClip: Codable, Equatable {
     var code: String?
 }
 
+struct DeletionTombstone: Codable, Equatable {
+    var contentHash: String
+    var deletedAt: Date
+}
+
+struct DeletionLedger: Codable, Equatable {
+    var tombstones: [DeletionTombstone]
+    var clearedAt: Date?
+
+    static let empty = DeletionLedger(tombstones: [], clearedAt: nil)
+    static let tombstoneRetention: TimeInterval = 90 * 86_400
+
+    static func pruneCutoff(now: Date = Date()) -> Date {
+        now.addingTimeInterval(-tombstoneRetention)
+    }
+
+    func rejects(createdAt: Date, contentHash: String) -> Bool {
+        if let clearedAt, createdAt <= clearedAt { return true }
+        if let tombstone = tombstones.first(where: { $0.contentHash == contentHash }), tombstone.deletedAt > createdAt {
+            return true
+        }
+        return false
+    }
+
+    mutating func merge(_ other: DeletionLedger) {
+        if let otherCleared = other.clearedAt, clearedAt == nil || otherCleared > clearedAt! {
+            clearedAt = otherCleared
+        }
+        var byHash: [String: DeletionTombstone] = [:]
+        for tombstone in tombstones + other.tombstones {
+            if let existing = byHash[tombstone.contentHash], existing.deletedAt >= tombstone.deletedAt { continue }
+            byHash[tombstone.contentHash] = tombstone
+        }
+        tombstones = Array(byHash.values)
+    }
+
+    mutating func prune(now: Date = Date()) {
+        let cutoff = Self.pruneCutoff(now: now)
+        tombstones.removeAll { $0.deletedAt < cutoff }
+    }
+}
+
+struct HistorySource: Equatable {
+    var clips: [SyncClip]
+    var ledger: DeletionLedger
+}
+
+struct SyncPayload: Codable, Equatable {
+    var clips: [SyncClip]
+    var tombstones: [DeletionTombstone]
+    var clearedAt: Date?
+
+    var ledger: DeletionLedger {
+        DeletionLedger(tombstones: tombstones, clearedAt: clearedAt)
+    }
+
+    static let empty = SyncPayload(clips: [], tombstones: [], clearedAt: nil)
+}
+
 enum HistoryMerge {
-    static func union(local: [SyncClip], remote: [SyncClip], limit: Int = 200) -> [SyncClip] {
+    static func union(local: [SyncClip], remote: [SyncClip], ledger: DeletionLedger = .empty, limit: Int = 200) -> [SyncClip] {
         var byHash: [String: SyncClip] = [:]
-        for clip in local + remote {
+        for clip in local + remote where !ledger.rejects(createdAt: clip.createdAt, contentHash: clip.contentHash) {
             if var existing = byHash[clip.contentHash] {
                 if clip.createdAt > existing.createdAt {
                     let pinned = existing.isPinned || clip.isPinned
@@ -77,6 +136,7 @@ enum ClipSync {
     static let sharedGroupSuffix = "com.clipstash.shared"
 
     static func synchronize(store: ClipStore, appGroupID: String?) -> (method: SyncMethod, settings: AppSettings) {
+        store.pruneTombstones()
         let group = KeychainVault.sharedGroup()
         let method: SyncMethod
         if appGroupID != nil {
@@ -87,30 +147,85 @@ enum ClipSync {
             method = .local
         }
         let settings = mergeSettings(directory: store.directory, suite: appGroupID, group: group)
-        if let group {
-            let local = store.syncSnapshots()
-            let remote = KeychainVault.loadHistory(group: group)
-            let merged = HistoryMerge.union(local: local, remote: remote)
-            _ = store.applySyncClips(merged)
-        }
-        _ = purge(store: store, settings: settings)
-        if let group {
-            let outbound = HistoryMerge.union(local: store.syncSnapshots(), remote: [], limit: 200)
-            KeychainVault.saveHistory(outbound, group: group)
+        if appGroupID != nil {
+            importLegacyOnce(into: store)
+            importKeychainOnce(into: store)
+            _ = purge(store: store, settings: settings)
+        } else if let group {
+            let payload = KeychainVault.loadPayload(group: group)
+            reconcile(store: store, sources: [HistorySource(clips: payload.clips, ledger: payload.ledger)])
+            _ = purge(store: store, settings: settings)
+            writeKeychainMirror(store: store, group: group)
+        } else {
+            _ = purge(store: store, settings: settings)
         }
         return (method, settings)
+    }
+
+    /// Pulls stale copies once, then keeps the shared store. Deletes survive because of the ledger.
+    static func reconcile(store: ClipStore, sources: [HistorySource]) {
+        var ledger = store.deletionLedger()
+        var incoming: [SyncClip] = []
+        for source in sources {
+            ledger.merge(source.ledger)
+            incoming.append(contentsOf: source.clips)
+        }
+        ledger.prune()
+        store.replaceLedger(ledger)
+        let kept = HistoryMerge.union(local: store.syncSnapshots(), remote: incoming, ledger: ledger)
+        _ = store.applySyncClips(kept)
     }
 
     /// Writes the local library to the keychain without pulling remote clips back in.
     static func publish(store: ClipStore, settings: AppSettings, appGroupID: String?) -> SyncMethod {
         let group = KeychainVault.sharedGroup()
-        if let group {
-            let outbound = HistoryMerge.union(local: store.syncSnapshots(), remote: [], limit: 200)
-            KeychainVault.saveHistory(outbound, group: group)
-            KeychainVault.saveSettings(settings, group: group)
+        if appGroupID != nil {
+            if let group { KeychainVault.saveSettings(settings, group: group) }
+            return .appGroup
         }
-        if appGroupID != nil { return .appGroup }
-        return group == nil ? .local : .keychain
+        if let group {
+            writeKeychainMirror(store: store, group: group)
+            KeychainVault.saveSettings(settings, group: group)
+            return .keychain
+        }
+        return .local
+    }
+
+    private static func importLegacyOnce(into store: ClipStore) {
+        let legacyDirectory = StoreLocation.sandboxDirectory()
+        guard !sameDirectory(legacyDirectory, store.directory) else { return }
+        guard FileManager.default.fileExists(atPath: legacyDirectory.path) else { return }
+        let marker = legacyDirectory.appendingPathComponent(".handed-off")
+        if FileManager.default.fileExists(atPath: marker.path) { return }
+        let database = legacyDirectory.appendingPathComponent("clipstash.sqlite")
+        if FileManager.default.fileExists(atPath: database.path) {
+            let legacy = ClipStore(directory: legacyDirectory)
+            reconcile(store: store, sources: [HistorySource(clips: legacy.syncSnapshots(), ledger: legacy.deletionLedger())])
+            legacy.discardClips()
+        }
+        try? Data("1".utf8).write(to: marker, options: .atomic)
+    }
+
+    private static func importKeychainOnce(into store: ClipStore) {
+        guard let group = KeychainVault.sharedGroup() else { return }
+        if store.boolFlag("keychainHistoryRetired") { return }
+        let payload = KeychainVault.loadPayload(group: group)
+        reconcile(store: store, sources: [HistorySource(clips: payload.clips, ledger: payload.ledger)])
+        KeychainVault.savePayload(.empty, group: group)
+        store.setFlag("keychainHistoryRetired", true)
+    }
+
+    private static func writeKeychainMirror(store: ClipStore, group: String) {
+        let ledger = store.deletionLedger()
+        let clips = HistoryMerge.union(local: store.syncSnapshots(), remote: [], ledger: ledger, limit: 200)
+        KeychainVault.savePayload(
+            SyncPayload(clips: clips, tombstones: ledger.tombstones, clearedAt: ledger.clearedAt),
+            group: group
+        )
+    }
+
+    private static func sameDirectory(_ lhs: URL, _ rhs: URL) -> Bool {
+        lhs.resolvingSymlinksInPath().standardizedFileURL.path == rhs.resolvingSymlinksInPath().standardizedFileURL.path
     }
 
     private static func mergeSettings(directory: URL, suite: String?, group: String?) -> AppSettings {
@@ -150,22 +265,29 @@ enum KeychainVault {
         return resolved
     }
 
-    static func loadHistory(group: String) -> [SyncClip] {
-        guard let data = load(account: historyAccount, group: group) else { return [] }
+    static func loadPayload(group: String) -> SyncPayload {
+        guard let data = load(account: historyAccount, group: group) else { return .empty }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .secondsSince1970
-        return (try? decoder.decode(HistoryBlob.self, from: data))?.clips ?? []
+        if let payload = try? decoder.decode(SyncPayload.self, from: data) {
+            return payload
+        }
+        if let legacy = try? decoder.decode(HistoryBlob.self, from: data) {
+            return SyncPayload(clips: legacy.clips, tombstones: [], clearedAt: nil)
+        }
+        return .empty
     }
 
-    static func saveHistory(_ clips: [SyncClip], group: String) {
+    static func savePayload(_ payload: SyncPayload, group: String) {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .secondsSince1970
-        var batch = clips
-        while !batch.isEmpty {
-            guard let data = try? encoder.encode(HistoryBlob(clips: batch)) else { return }
+        var clips = payload.clips
+        while true {
+            let encoded = SyncPayload(clips: clips, tombstones: payload.tombstones, clearedAt: payload.clearedAt)
+            guard let data = try? encoder.encode(encoded) else { return }
             if save(data, account: historyAccount, group: group) { return }
-            if batch.count == 1 { return }
-            batch = Array(batch.prefix(max(1, batch.count / 2)))
+            if clips.isEmpty { return }
+            clips = clips.count == 1 ? [] : Array(clips.prefix(max(1, clips.count / 2)))
         }
     }
 
