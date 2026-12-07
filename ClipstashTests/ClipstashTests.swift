@@ -1,3 +1,4 @@
+import UniformTypeIdentifiers
 import XCTest
 
 final class ClipClassifierTests: XCTestCase {
@@ -443,6 +444,30 @@ final class ImportAndProfileTests: XCTestCase {
         XCTAssertEqual(snapshot.suppressedHash, "hash")
         XCTAssertEqual(snapshot.lastChangeCount, 44)
         XCTAssertEqual(snapshot.lastHash, "hash")
+    }
+
+    func testShortcutInputReadsTextWithoutThePasteboard() {
+        let clip = ShortcutInput.clip(text: nil, fileData: Data("hello".utf8), typeIdentifier: UTType.plainText.identifier)
+        XCTAssertEqual(clip?.text, "hello")
+        XCTAssertNil(clip?.imageJPEG)
+    }
+
+    func testShortcutInputReadsALink() {
+        let clip = ShortcutInput.clip(text: nil, fileData: Data("https://example.com/a".utf8), typeIdentifier: UTType.url.identifier)
+        XCTAssertEqual(clip?.text, "https://example.com/a")
+        XCTAssertEqual(clip?.url?.absoluteString, "https://example.com/a")
+        let draft = ClipContent.makeDraft(text: clip?.text, url: clip?.url, suggestedTitle: nil, imageJPEG: nil, source: .shortcut)
+        XCTAssertEqual(draft?.text, "https://example.com/a")
+    }
+
+    func testShortcutInputPrefersPassedText() {
+        let clip = ShortcutInput.clip(text: "from the action", fileData: Data("other".utf8), typeIdentifier: UTType.plainText.identifier)
+        XCTAssertEqual(clip?.text, "from the action")
+    }
+
+    func testShortcutInputIgnoresBlankText() {
+        XCTAssertNil(ShortcutInput.clip(text: "  ", fileData: nil, typeIdentifier: nil))
+        XCTAssertNil(ShortcutInput.clip(text: nil, fileData: nil, typeIdentifier: nil))
     }
 
     func testSharedLinkUsesTheTitleAndTheURL() {

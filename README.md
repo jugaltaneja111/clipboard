@@ -14,7 +14,7 @@ Tap a clip to copy it again. You can search, filter, pin, rename, and delete. Ph
 ## Download the app
 
 1. Open the [Releases page](https://github.com/jugaltaneja111/clipboard/releases).
-2. Open the latest release, named **Clipstash 1.0.6**.
+2. Open the latest release, named **Clipstash 1.0.7**.
 3. Under **Assets**, download **Clipstash.ipa**.
 
 That file is not signed with a paid Apple certificate. [Sideloadly](https://sideloadly.io) signs it with your Apple ID when you install it. You do not need a paid Apple Developer account.
@@ -71,14 +71,14 @@ That settings row appears only after Clipstash has tried to read the clipboard. 
 
 ## Save Clipboard shortcut
 
-A free Apple ID install does not show Clipstash in the Shortcuts app list. Build this shortcut instead. It passes the copied text straight into Clipstash.
+Open Clipstash once after installing so it can register its Shortcuts actions. Then build a shortcut that does not switch to Clipstash:
 
 1. Open the **Shortcuts** app.
 2. Tap the **plus** button in the top corner.
 3. Tap **Add Action**. Search for **Get Clipboard** and tap it.
-4. Tap **Add Action** again. Search for **Open URLs**. On some iPhones the action is named **Open URL**. Tap it.
-5. Tap the URL field and type `clipstash://save?text=`
-6. Leave the cursor in that field. Tap **Clipboard** in the bar above the keyboard, so a Clipboard bubble is added after the equals sign. The URL is `clipstash://save?text=` plus that bubble.
+4. Tap **Add Action** again. Search for **Save Clipboard** and choose the **Clipstash** action.
+5. Tap **Content** and choose **Clipboard**. The line should read **Save Clipboard to Clipstash**.
+6. Tap the arrow on that action and turn off **Show When Run** if you do not want the “Saved to Clipstash” banner.
 7. Tap **Done**. Name the shortcut **Save Clipboard**.
 
 Attach it to Back Tap:
@@ -88,13 +88,13 @@ Attach it to Back Tap:
 3. Tap **Double Tap** or **Triple Tap**.
 4. Under **Shortcuts**, tap **Save Clipboard**.
 
+Copy something, then double-tap or triple-tap the back of the iPhone. Clipstash saves the text, link, or picture and stays in the background. The keyboard shows it the next time it opens.
+
 Action Button, on iPhone 15 Pro and newer: Settings → Action Button → swipe to Shortcut → choose **Save Clipboard**.
 
 To use Siri, open the shortcut, tap the info button, and tap **Add to Siri**.
 
-Open Clipstash once after you install 1.0.1. It also tries to register a built-in Save Clipboard action under the bundle ID Sideloadly gave the app. If a Clipstash section later appears in Shortcuts, you can use that action too. The two-step shortcut above works even when that section never appears.
-
-If a picture is on the clipboard, this URL shortcut saves the text only. Open Clipstash, or open the Clipstash keyboard, to save the picture.
+If Save Clipboard is not in the Shortcuts list, usually on a free Apple ID, use Open URL instead. That version does open Clipstash. Add **Get Clipboard**, then **Open URL**, and set the URL to `clipstash://save?text=` followed by the Clipboard variable.
 
 ## Share sheet
 
@@ -124,7 +124,7 @@ Sideloadly can install the app, the keyboard, and the share sheet with a free Ap
 - **Maximum App ID limit.** Wait 7 days, or use a different Apple ID. Do not remove Clipstash’s extensions.
 - **The keyboard is missing.** Install again with **Remove Extensions** turned off, then add the keyboard in Settings.
 - **The keyboard says it needs Full Access.** Settings → General → Keyboard → Keyboards → Clipstash → Allow Full Access.
-- **Clipstash is not in the Shortcuts app.** That is expected with a free Apple ID. Use the two-step shortcut in the Save Clipboard section above.
+- **Clipstash is not in the Shortcuts app.** That is expected with a free Apple ID. Use the Open URL shortcut in the Save Clipboard section above. It opens Clipstash to save.
 - **Nothing is saved when you open the app.** Settings → Clipstash → Paste from Other Apps → Allow.
 - **History disappeared after a refresh.** The bundle ID or the Apple ID changed, so iPhone installed a second copy. Use the original bundle ID and Apple ID next time.
 

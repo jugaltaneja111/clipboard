@@ -70,7 +70,7 @@ struct OnboardingView: View {
                     .font(.title2.weight(.bold))
                     .foregroundStyle(AppTheme.ink)
                     .padding(.top, 28)
-                Text("Build a two-step shortcut. It works with a free Apple ID even when Clipstash is missing from the Shortcuts app list. The shortcut opens Clipstash and saves what you copied.")
+                Text("Get Clipboard, then the Clipstash action Save Clipboard, with Content set to Clipboard. Back Tap runs it without switching to Clipstash.")
                     .foregroundStyle(AppTheme.muted)
                 stepBlock("Back Tap", SetupGuide.shortcutRecipe)
                 stepBlock("Action Button", SetupGuide.actionButtonSteps)
