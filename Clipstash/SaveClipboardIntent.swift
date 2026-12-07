@@ -16,16 +16,16 @@ struct SaveClipboardIntent: AppIntent {
         title: "Content",
         description: "The Clipboard variable from Get Clipboard. Text, links, rich text, and pictures.",
         supportedTypeIdentifiers: [
-            UTType.text.identifier,
-            UTType.plainText.identifier,
-            UTType.utf8PlainText.identifier,
-            UTType.rtf.identifier,
-            UTType.html.identifier,
-            UTType.url.identifier,
-            UTType.image.identifier,
-            UTType.jpeg.identifier,
-            UTType.png.identifier,
-            UTType.data.identifier
+            "public.text",
+            "public.plain-text",
+            "public.utf8-plain-text",
+            "public.rtf",
+            "public.html",
+            "public.url",
+            "public.image",
+            "public.jpeg",
+            "public.png",
+            "public.data"
         ],
         inputConnectionBehavior: .connectToPreviousIntentResult
     )
@@ -42,7 +42,7 @@ struct SaveClipboardIntent: AppIntent {
             let file = content
             let fileData: Data?
             if let file {
-                fileData = try await file.data()
+                fileData = try await file.data(contentType: file.type ?? .data)
             } else {
                 fileData = nil
             }
