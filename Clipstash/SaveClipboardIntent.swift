@@ -42,7 +42,7 @@ struct SaveClipboardIntent: AppIntent {
             let file = content
             let fileData: Data?
             if let file {
-                fileData = try await file.data(contentType: file.type ?? .data)
+                fileData = try file.data
             } else {
                 fileData = nil
             }
