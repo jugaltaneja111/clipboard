@@ -11,8 +11,7 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
     private let backspaceButton = UIButton(type: .system)
     private let clearButton = UIButton(type: .system)
     private let queryRow = UIStackView()
-    private let keysScroll = UIScrollView()
-    private let keysRow = UIStackView()
+    private let keysPanel = UIStackView()
     private let tableView = UITableView(frame: .zero, style: .plain)
     private let emptyLabel = UILabel()
     private let accessLabel = UILabel()
@@ -27,6 +26,18 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
     private var keysHeight: NSLayoutConstraint?
     private var settings = AppSettings()
     private var lastDocumentSpace: Date?
+    private var symbolsMode = false
+    private var showingSnippets = false
+    private var keyboardHeight: NSLayoutConstraint?
+    private var queueHeight: NSLayoutConstraint?
+    private let queueBanner = UIStackView()
+    private let queueLabel = UILabel()
+    private var snippetRows: [Snippet] = []
+    private var fillingSnippet: Snippet?
+    private var fillFields: [String] = []
+    private var fillIndex = 0
+    private var fillValues: [String: String] = [:]
+    private var snippetPreviewing = false
     private let spaceButton = UIButton(type: .system)
 
     override func viewDidLoad() {
@@ -36,6 +47,7 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
         let height = view.heightAnchor.constraint(equalToConstant: 292)
         height.priority = UILayoutPriority(750)
         height.isActive = true
+        keyboardHeight = height
         buildHeader()
         buildSearch()
         buildTable()
@@ -66,6 +78,7 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
         settings = status.settings
         applyChrome()
         reloadList()
+        refreshQueueBanner()
     }
 
     private func buildHeader() {
@@ -98,6 +111,13 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
         searchButton.addTarget(self, action: #selector(toggleSearch), for: .touchUpInside)
         searchButton.widthAnchor.constraint(equalToConstant: 44).isActive = true
 
+        let snippetsButton = UIButton(type: .system)
+        snippetsButton.setImage(UIImage(systemName: "text.badge.plus"), for: .normal)
+        snippetsButton.tintColor = Palette.forest
+        snippetsButton.accessibilityLabel = "Snippets"
+        snippetsButton.addTarget(self, action: #selector(toggleSnippets), for: .touchUpInside)
+        snippetsButton.widthAnchor.constraint(equalToConstant: 44).isActive = true
+
         header.axis = .horizontal
         header.alignment = .center
         header.spacing = 4
@@ -106,6 +126,7 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
         header.addArrangedSubview(spaceButton)
         header.addArrangedSubview(pinButton)
         header.addArrangedSubview(searchButton)
+        header.addArrangedSubview(snippetsButton)
         header.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(header)
     }
@@ -132,42 +153,100 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
         queryRow.isLayoutMarginsRelativeArrangement = true
         view.addSubview(queryRow)
 
-        keysRow.axis = .horizontal
-        keysRow.spacing = 6
-        let characters = Array("1234567890abcdefghijklmnopqrstuvwxyz ")
-        for character in characters {
+        keysPanel.axis = .vertical
+        keysPanel.spacing = 4
+        keysPanel.translatesAutoresizingMaskIntoConstraints = false
+        keysPanel.isLayoutMarginsRelativeArrangement = true
+        keysPanel.layoutMargins = UIEdgeInsets(top: 4, left: 6, bottom: 4, right: 6)
+        view.addSubview(keysPanel)
+        rebuildKeys()
+
+        queueLabel.font = .systemFont(ofSize: 12, weight: .semibold)
+        queueLabel.textColor = Palette.ink
+        queueLabel.numberOfLines = 2
+        queueBanner.axis = .vertical
+        queueBanner.spacing = 2
+        queueBanner.isHidden = true
+        queueBanner.translatesAutoresizingMaskIntoConstraints = false
+        queueBanner.addArrangedSubview(queueLabel)
+        let queueButtons = UIStackView()
+        queueButtons.axis = .horizontal
+        queueButtons.distribution = .fillEqually
+        for item in [("Previous", #selector(queuePrevious)), ("Insert", #selector(queueInsert)), ("Skip", #selector(queueSkip)), ("End", #selector(queueEnd))] {
             let button = UIButton(type: .system)
-            let label = character == " " ? "space" : String(character)
-            var config = UIButton.Configuration.plain()
-            config.title = label
-            config.baseForegroundColor = Palette.ink
-            config.contentInsets = NSDirectionalEdgeInsets(top: 4, leading: 8, bottom: 4, trailing: 8)
-            config.background.backgroundColor = Palette.card
-            config.background.cornerRadius = 6
-            config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
-                var outgoing = incoming
-                outgoing.font = .systemFont(ofSize: 16, weight: .semibold)
-                return outgoing
-            }
-            button.configuration = config
-            button.accessibilityLabel = character == " " ? "Space" : String(character)
-            button.addAction(UIAction { [weak self] _ in
-                self?.append(character == " " ? " " : String(character))
-            }, for: .touchUpInside)
-            keysRow.addArrangedSubview(button)
+            button.setTitle(item.0, for: .normal)
+            button.titleLabel?.font = .systemFont(ofSize: 12, weight: .semibold)
+            button.addTarget(self, action: item.1, for: .touchUpInside)
+            queueButtons.addArrangedSubview(button)
         }
-        keysRow.translatesAutoresizingMaskIntoConstraints = false
-        keysScroll.addSubview(keysRow)
-        keysScroll.translatesAutoresizingMaskIntoConstraints = false
-        keysScroll.showsHorizontalScrollIndicator = false
-        view.addSubview(keysScroll)
-        NSLayoutConstraint.activate([
-            keysRow.leadingAnchor.constraint(equalTo: keysScroll.contentLayoutGuide.leadingAnchor, constant: 12),
-            keysRow.trailingAnchor.constraint(equalTo: keysScroll.contentLayoutGuide.trailingAnchor, constant: -12),
-            keysRow.topAnchor.constraint(equalTo: keysScroll.contentLayoutGuide.topAnchor),
-            keysRow.bottomAnchor.constraint(equalTo: keysScroll.contentLayoutGuide.bottomAnchor),
-            keysRow.heightAnchor.constraint(equalTo: keysScroll.frameLayoutGuide.heightAnchor)
-        ])
+        queueBanner.addArrangedSubview(queueButtons)
+        view.addSubview(queueBanner)
+    }
+
+    private func rebuildKeys() {
+        keysPanel.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        let rows: [[String]] = symbolsMode
+            ? [["1","2","3","4","5","6","7","8","9","0"], ["-","/",":",";","(",")","$","&","@"], [".",",","?","!","'","\""]]
+            : [["q","w","e","r","t","y","u","i","o","p"], ["a","s","d","f","g","h","j","k","l"], ["z","x","c","v","b","n","m"]]
+        for labels in rows {
+            let row = UIStackView()
+            row.axis = .horizontal
+            row.spacing = 4
+            row.distribution = .fillEqually
+            for label in labels {
+                row.addArrangedSubview(keyButton(label) { [weak self] in self?.append(label) })
+            }
+            keysPanel.addArrangedSubview(row)
+        }
+        let bottom = UIStackView()
+        bottom.axis = .horizontal
+        bottom.spacing = 4
+        bottom.distribution = .fillProportionally
+        bottom.addArrangedSubview(keyButton(symbolsMode ? "ABC" : "123") { [weak self] in
+            self?.symbolsMode.toggle()
+            self?.rebuildKeys()
+        })
+        bottom.addArrangedSubview(keyButton("space") { [weak self] in self?.append(" ") })
+        bottom.addArrangedSubview(keyButton("⌫") { [weak self] in self?.deleteLetter() })
+        bottom.addArrangedSubview(keyButton("Clear") { [weak self] in self?.clearQuery() })
+        bottom.addArrangedSubview(keyButton(fillingSnippet == nil ? "Cancel" : (snippetPreviewing ? "Insert" : "Next")) { [weak self] in
+            self?.advanceSnippetOrCancel()
+        })
+        keysPanel.addArrangedSubview(bottom)
+    }
+
+    private func keyButton(_ title: String, action: @escaping () -> Void) -> UIButton {
+        let button = UIButton(type: .system)
+        var config = UIButton.Configuration.plain()
+        config.title = title
+        config.baseForegroundColor = Palette.ink
+        config.contentInsets = NSDirectionalEdgeInsets(top: 4, leading: 2, bottom: 4, trailing: 2)
+        config.background.backgroundColor = Palette.card
+        config.background.cornerRadius = 6
+        config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
+            var outgoing = incoming
+            outgoing.font = .systemFont(ofSize: 15, weight: .semibold)
+            return outgoing
+        }
+        button.configuration = config
+        button.heightAnchor.constraint(equalToConstant: view.bounds.height < 240 ? 26 : 32).isActive = true
+        button.addAction(UIAction { _ in action() }, for: .touchUpInside)
+        return button
+    }
+
+    @objc private func cancelSearch() {
+        searching = false
+        showingSnippets = false
+        query = ""
+        updateSearchVisibility()
+        reloadList()
+    }
+
+    @objc private func toggleSnippets() {
+        showingSnippets.toggle()
+        searching = false
+        updateSearchVisibility()
+        reloadList()
     }
 
     private func buildTable() {
@@ -198,29 +277,36 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
 
     private func layoutChrome() {
         let queryHeight = queryRow.heightAnchor.constraint(equalToConstant: 0)
-        let keysHeight = keysScroll.heightAnchor.constraint(equalToConstant: 0)
+        let keysHeight = keysPanel.heightAnchor.constraint(equalToConstant: 0)
         self.queryHeight = queryHeight
         self.keysHeight = keysHeight
+        let queueHeight = queueBanner.heightAnchor.constraint(equalToConstant: 0)
+        self.queueHeight = queueHeight
         NSLayoutConstraint.activate([
             header.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 4),
             header.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -4),
             header.topAnchor.constraint(equalTo: view.topAnchor, constant: 4),
-            header.heightAnchor.constraint(equalToConstant: 44),
+            header.heightAnchor.constraint(equalToConstant: 36),
 
-            queryRow.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            queryRow.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            queryRow.topAnchor.constraint(equalTo: header.bottomAnchor),
-            queryHeight,
-
-            keysScroll.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            keysScroll.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            keysScroll.topAnchor.constraint(equalTo: queryRow.bottomAnchor),
-            keysHeight,
+            queueBanner.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 8),
+            queueBanner.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -8),
+            queueBanner.topAnchor.constraint(equalTo: header.bottomAnchor),
+            queueHeight,
 
             tableView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             tableView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            tableView.topAnchor.constraint(equalTo: keysScroll.bottomAnchor),
-            tableView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            tableView.topAnchor.constraint(equalTo: queueBanner.bottomAnchor),
+            tableView.bottomAnchor.constraint(equalTo: queryRow.topAnchor),
+
+            queryRow.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            queryRow.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            queryRow.bottomAnchor.constraint(equalTo: keysPanel.topAnchor),
+            queryHeight,
+
+            keysPanel.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            keysPanel.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            keysPanel.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            keysHeight,
 
             emptyLabel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 24),
             emptyLabel.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -24),
@@ -233,7 +319,7 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
             imageToast.centerXAnchor.constraint(equalTo: view.centerXAnchor),
             imageToast.leadingAnchor.constraint(greaterThanOrEqualTo: view.leadingAnchor, constant: 16),
             imageToast.trailingAnchor.constraint(lessThanOrEqualTo: view.trailingAnchor, constant: -16),
-            imageToast.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -10)
+            imageToast.bottomAnchor.constraint(equalTo: queryRow.topAnchor, constant: -6)
         ])
     }
 
@@ -262,12 +348,110 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
     }
 
     private func updateSearchVisibility() {
-        queryHeight?.constant = searching ? 32 : 0
-        keysHeight?.constant = searching ? 40 : 0
-        queryRow.isHidden = !searching
-        keysScroll.isHidden = !searching
+        let typing = searching
+        let landscape = view.bounds.width > view.bounds.height && view.bounds.height < 420
+        queryHeight?.constant = typing ? 28 : 0
+        keysHeight?.constant = typing ? (landscape ? 132 : 168) : 0
+        queryRow.isHidden = !typing
+        keysPanel.isHidden = !typing
         searchButton.tintColor = searching ? Palette.copper : Palette.forest
+        keyboardHeight?.constant = landscape ? 230 : (typing ? 390 : 300)
         updateQueryLabel()
+        refreshQueueBanner()
+    }
+
+    private func refreshQueueBanner() {
+        let queue = ClipstashLibrary.store.loadQueue()
+        let available = Set(ClipstashLibrary.store.fetch(filter: .all, query: "").map(\.id))
+        guard queue.isActive else {
+            queueBanner.isHidden = true
+            queueHeight?.constant = 0
+            return
+        }
+        let progress = queue.progress(available: available)
+        let name = queue.currentID(available: available).flatMap { id in
+            ClipstashLibrary.store.fetch(filter: .all, query: "").first { $0.id == id }?.displayTitle
+        } ?? "That clip was deleted"
+        queueBanner.isHidden = false
+        queueHeight?.constant = 52
+        queueLabel.text = "\(progress.current) of \(progress.total)  \(name)"
+    }
+
+    @objc private func queuePrevious() {
+        let available = Set(ClipstashLibrary.store.fetch(filter: .all, query: "").map(\.id))
+        ClipstashLibrary.store.saveQueue(ClipstashLibrary.store.loadQueue().previous(available: available))
+        refreshQueueBanner()
+    }
+
+    @objc private func queueInsert() {
+        let queue = ClipstashLibrary.store.loadQueue()
+        let clips = ClipstashLibrary.store.fetch(filter: .all, query: "")
+        let available = Set(clips.map(\.id))
+        if let id = queue.currentID(available: available), let clip = clips.first(where: { $0.id == id }), let text = clip.pasteText {
+            let before = textDocumentProxy.documentContextBeforeInput
+            textDocumentProxy.insertText(ClipInsert.spaced(text, before: before, enabled: settings.smartSpacing))
+        }
+        ClipstashLibrary.store.saveQueue(queue.inserting(available: available))
+        refreshQueueBanner()
+        reloadList()
+    }
+
+    @objc private func queueSkip() {
+        let available = Set(ClipstashLibrary.store.fetch(filter: .all, query: "").map(\.id))
+        ClipstashLibrary.store.saveQueue(ClipstashLibrary.store.loadQueue().skipping(available: available))
+        refreshQueueBanner()
+    }
+
+    @objc private func queueEnd() {
+        ClipstashLibrary.store.saveQueue(.idle)
+        refreshQueueBanner()
+    }
+
+    private func beginSnippet(_ snippet: Snippet) {
+        fillFields = SnippetTemplate.promptFields(in: snippet.body)
+        fillValues = [:]
+        fillIndex = 0
+        fillingSnippet = snippet
+        snippetPreviewing = fillFields.isEmpty
+        searching = true
+        showingSnippets = false
+        query = ""
+        queryLabel.text = snippetPreviewing
+            ? SnippetTemplate.expand(body: snippet.body, values: [:], now: Date())
+            : fillFields[0]
+        updateSearchVisibility()
+        rebuildKeys()
+        reloadList()
+    }
+
+    private func advanceSnippetOrCancel() {
+        guard let snippet = fillingSnippet else {
+            cancelSearch()
+            return
+        }
+        if snippetPreviewing {
+            textDocumentProxy.insertText(SnippetTemplate.expand(body: snippet.body, values: fillValues, now: Date()))
+            fillingSnippet = nil
+            snippetPreviewing = false
+            searching = false
+            query = ""
+            updateSearchVisibility()
+            reloadList()
+            return
+        }
+        if fillFields.indices.contains(fillIndex) {
+            fillValues[fillFields[fillIndex]] = query
+        }
+        query = ""
+        fillIndex += 1
+        if fillIndex >= fillFields.count {
+            snippetPreviewing = true
+            queryLabel.text = SnippetTemplate.expand(body: snippet.body, values: fillValues, now: Date())
+            rebuildKeys()
+        } else {
+            queryLabel.text = fillFields[fillIndex]
+            updateQueryLabel()
+        }
     }
 
     private func updateQueryLabel() {
@@ -287,6 +471,15 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
             tableView.reloadData()
             return
         }
+        if showingSnippets {
+            clips = []
+            snippetRows = ClipstashLibrary.store.snippets()
+            tableView.reloadData()
+            emptyLabel.isHidden = !snippetRows.isEmpty
+            emptyLabel.text = "No snippets yet. Add them in the Clipstash app."
+            return
+        }
+        snippetRows = []
         clips = ClipstashLibrary.store.fetchForKeyboard(query: query, limit: 250)
         if pinnedOnly {
             clips = clips.filter(\.isPinned)
@@ -335,17 +528,26 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
     }
 
     func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
-        clips.count
+        showingSnippets ? snippetRows.count : clips.count
     }
 
     func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         let cell = tableView.dequeueReusableCell(withIdentifier: KeyboardClipCell.reuseID, for: indexPath) as! KeyboardClipCell
-        cell.configure(clips[indexPath.row])
+        if showingSnippets {
+            let snippet = snippetRows[indexPath.row]
+            cell.configureSnippet(title: snippet.title, detail: snippet.body)
+        } else {
+            cell.configure(clips[indexPath.row])
+        }
         return cell
     }
 
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
+        if showingSnippets {
+            beginSnippet(snippetRows[indexPath.row])
+            return
+        }
         let clip = clips[indexPath.row]
         let wantsImage = clip.category == .image || clip.pasteText == nil
         if wantsImage {
@@ -467,5 +669,16 @@ private final class KeyboardClipCell: UITableViewCell {
         iconView.image = UIImage(systemName: clip.category.symbolName)
         pinView.isHidden = !clip.isPinned
         accessibilityLabel = "\(clip.category.label), \(clip.displayTitle)"
+    }
+
+    func configureSnippet(title: String, detail: String) {
+        titleLabel.text = title
+        detailLabel.text = detail
+        detailLabel.isHidden = detail.isEmpty
+        iconBackground.backgroundColor = Palette.forest.withAlphaComponent(0.16)
+        iconView.tintColor = Palette.forest
+        iconView.image = UIImage(systemName: "text.badge.plus")
+        pinView.isHidden = true
+        accessibilityLabel = "Snippet, \(title)"
     }
 }

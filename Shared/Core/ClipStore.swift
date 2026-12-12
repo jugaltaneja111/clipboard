@@ -36,7 +36,7 @@ final class ClipStore {
 
     private let selectColumns = """
     id, created_at, text_content, image_filename, category, user_title, auto_title, \
-    is_pinned, content_hash, source, url, host, phone, email, address, code, title_updated_at
+    is_pinned, content_hash, source, url, host, phone, email, address, code, title_updated_at, ocr_text
     """
 
     init(directory: URL) {
@@ -115,6 +115,125 @@ final class ClipStore {
     /// Rebuilds search text so a title written before search included names becomes findable.
     func rebuildSearchIndex() {
         queue.sync { rebuildSearchIndexOnQueue() }
+    }
+
+    func setRecognizedText(id: String, text: String) {
+        queue.sync {
+            guard var record = rows("SELECT \(selectColumns) FROM clips WHERE id = ?", binds: [.text(id)]).first else { return }
+            record.ocrText = text
+            _ = step(
+                "UPDATE clips SET ocr_text = ?, search_text = ? WHERE id = ?",
+                binds: [.text(text), .text(searchText(for: record)), .text(id)]
+            )
+        }
+    }
+
+    func imagesNeedingRecognition() -> [(id: String, data: Data)] {
+        queue.sync {
+            rows("SELECT \(selectColumns) FROM clips WHERE image_filename IS NOT NULL AND ocr_text IS NULL", binds: []).compactMap { record in
+                guard let name = record.imageFilename,
+                      let data = try? Data(contentsOf: imagesDirectory.appendingPathComponent(name)) else { return nil }
+                return (record.id, data)
+            }
+        }
+    }
+
+    func snippets() -> [Snippet] {
+        queue.sync { snippetsOnQueue() }
+    }
+
+    func saveSnippet(_ snippet: Snippet) {
+        queue.sync {
+            _ = step(
+                """
+                INSERT INTO snippets (id, title, body, updated_at) VALUES (?, ?, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET title = excluded.title, body = excluded.body, updated_at = excluded.updated_at
+                """,
+                binds: [.text(snippet.id), .text(snippet.title), .text(snippet.body), .double(snippet.updatedAt.timeIntervalSince1970)]
+            )
+        }
+    }
+
+    func deleteSnippet(id: String) {
+        queue.sync {
+            _ = step("DELETE FROM snippets WHERE id = ?", binds: [.text(id)])
+        }
+    }
+
+    func replaceSnippets(_ snippets: [Snippet]) {
+        queue.sync {
+            _ = step("DELETE FROM snippets", binds: [])
+            for snippet in snippets { insertSnippetOnQueue(snippet) }
+        }
+    }
+
+    func mergeSnippets(_ snippets: [Snippet]) {
+        queue.sync {
+            let existing = Dictionary(uniqueKeysWithValues: snippetsOnQueue().map { ($0.id, $0) })
+            for snippet in snippets {
+                if let current = existing[snippet.id], current.updatedAt >= snippet.updatedAt { continue }
+                insertSnippetOnQueue(snippet)
+            }
+        }
+    }
+
+    func loadQueue() -> PasteQueueState {
+        let url = directory.appendingPathComponent("paste-queue.json")
+        guard let data = try? Data(contentsOf: url) else { return .idle }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .secondsSince1970
+        return (try? decoder.decode(PasteQueueState.self, from: data)) ?? .idle
+    }
+
+    func saveQueue(_ state: PasteQueueState) {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .secondsSince1970
+        guard let data = try? encoder.encode(state) else { return }
+        try? data.write(to: directory.appendingPathComponent("paste-queue.json"), options: .atomic)
+    }
+
+    func mergeArchive(_ preview: ArchivePreview) -> Int {
+        queue.sync {
+            var added = 0
+            for clip in preview.clips {
+                if singleText("SELECT id FROM clips WHERE content_hash = ? LIMIT 1", binds: [.text(clip.contentHash)]) != nil {
+                    continue
+                }
+                let record = clip.record()
+                writeImageOnQueue(record.imageFilename, preview.images[record.imageFilename ?? ""])
+                insertClipOnQueue(record, searchText: searchText(for: record))
+                added += 1
+            }
+            return added
+        }
+    }
+
+    func replaceArchive(_ preview: ArchivePreview) {
+        queue.sync {
+            discardClipsOnQueue()
+            _ = step("DELETE FROM tombstones", binds: [])
+            _ = step("DELETE FROM meta WHERE key = ?", binds: [.text("clearedAt")])
+            pendingDeletedHashes.removeAll()
+            for clip in preview.clips {
+                let record = clip.record()
+                writeImageOnQueue(record.imageFilename, preview.images[record.imageFilename ?? ""])
+                insertClipOnQueue(record, searchText: searchText(for: record))
+            }
+            _ = step("DELETE FROM snippets", binds: [])
+            for snippet in preview.snippets { insertSnippetOnQueue(snippet) }
+        }
+    }
+
+    func imageFiles() -> [String: Data] {
+        queue.sync {
+            var files: [String: Data] = [:]
+            for record in fetchOnQueue(filter: .all, query: "", limit: nil, unpinnedOnly: false) {
+                guard let name = record.imageFilename,
+                      let data = try? Data(contentsOf: imagesDirectory.appendingPathComponent(name)) else { continue }
+                files[name] = data
+            }
+            return files
+        }
     }
 
     func restoreDeleted(_ record: ClipRecord, imageJPEG: Data?) {
@@ -532,7 +651,9 @@ final class ClipStore {
                 email TEXT,
                 address TEXT,
                 code TEXT,
-                search_text TEXT NOT NULL
+                search_text TEXT NOT NULL,
+                title_updated_at REAL,
+                ocr_text TEXT
             )
             """
         )
@@ -557,6 +678,19 @@ final class ClipStore {
         if !columnExists("title_updated_at") {
             try exec("ALTER TABLE clips ADD COLUMN title_updated_at REAL")
         }
+        if !columnExists("ocr_text") {
+            try exec("ALTER TABLE clips ADD COLUMN ocr_text TEXT")
+        }
+        try exec(
+            """
+            CREATE TABLE IF NOT EXISTS snippets (
+                id TEXT PRIMARY KEY NOT NULL,
+                title TEXT NOT NULL,
+                body TEXT NOT NULL,
+                updated_at REAL NOT NULL
+            )
+            """
+        )
         if metaOnQueue("searchTitleBackfill") != "1" {
             rebuildSearchIndexOnQueue()
             setMetaOnQueue("searchTitleBackfill", "1")
@@ -615,7 +749,8 @@ final class ClipStore {
             email: record.email,
             address: record.address,
             code: record.code,
-            category: record.category.rawValue
+            category: record.category.rawValue,
+            ocr: record.ocrText
         )
     }
 
@@ -634,13 +769,46 @@ final class ClipStore {
         )
     }
 
+    private func snippetsOnQueue() -> [Snippet] {
+        var statement: OpaquePointer?
+        let sql = "SELECT id, title, body, updated_at FROM snippets ORDER BY updated_at DESC"
+        guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK else { return [] }
+        defer { sqlite3_finalize(statement) }
+        var snippets: [Snippet] = []
+        while sqlite3_step(statement) == SQLITE_ROW {
+            guard let id = columnText(statement, 0), let title = columnText(statement, 1), let body = columnText(statement, 2) else { continue }
+            snippets.append(Snippet(
+                id: id,
+                title: title,
+                body: body,
+                updatedAt: Date(timeIntervalSince1970: sqlite3_column_double(statement, 3))
+            ))
+        }
+        return snippets
+    }
+
+    private func insertSnippetOnQueue(_ snippet: Snippet) {
+        _ = step(
+            """
+            INSERT INTO snippets (id, title, body, updated_at) VALUES (?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET title = excluded.title, body = excluded.body, updated_at = excluded.updated_at
+            """,
+            binds: [.text(snippet.id), .text(snippet.title), .text(snippet.body), .double(snippet.updatedAt.timeIntervalSince1970)]
+        )
+    }
+
+    private func writeImageOnQueue(_ filename: String?, _ data: Data?) {
+        guard let filename, let data else { return }
+        try? data.write(to: imagesDirectory.appendingPathComponent(filename), options: .atomic)
+    }
+
     private func insertClipOnQueue(_ record: ClipRecord, searchText: String) {
         _ = step(
             """
             INSERT INTO clips (
                 id, created_at, text_content, image_filename, category, user_title, auto_title,
-                is_pinned, content_hash, source, url, host, phone, email, address, code, search_text, title_updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                is_pinned, content_hash, source, url, host, phone, email, address,                 code, search_text, title_updated_at, ocr_text
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             binds: [
                 .text(record.id),
@@ -660,7 +828,8 @@ final class ClipStore {
                 .optionalText(record.address),
                 .optionalText(record.code),
                 .text(searchText),
-                .optionalDouble(record.titleUpdatedAt?.timeIntervalSince1970)
+                .optionalDouble(record.titleUpdatedAt?.timeIntervalSince1970),
+                .optionalText(record.ocrText)
             ]
         )
     }
@@ -865,7 +1034,8 @@ final class ClipStore {
                 email: columnText(statement, 13),
                 address: columnText(statement, 14),
                 code: columnText(statement, 15),
-                titleUpdatedAt: columnDate(statement, 16)
+                titleUpdatedAt: columnDate(statement, 16),
+                ocrText: columnText(statement, 17)
             ))
         }
         return records

@@ -11,6 +11,7 @@ final class ClipLibrary: ObservableObject {
     @Published private(set) var didOnboard: Bool
     @Published private(set) var settings: AppSettings
     @Published private(set) var syncMethod: SyncMethod = .local
+    @Published private(set) var queue = PasteQueueState.idle
 
     let store: ClipStore
     let storageMode: ResolvedStore.Mode
@@ -56,6 +57,7 @@ final class ClipLibrary: ObservableObject {
         syncMethod = status.method
         reload()
         syncSpotlight()
+        recognizePendingImages()
     }
 
     private func publish() {
@@ -66,6 +68,7 @@ final class ClipLibrary: ObservableObject {
 
     func reload() {
         clips = store.fetch(filter: filter, query: query)
+        queue = store.loadQueue()
     }
 
     func allClips() -> [ClipRecord] {
@@ -218,6 +221,106 @@ final class ClipLibrary: ObservableObject {
         }
         showToast(clearPasteboard ? "History and clipboard cleared" : "History cleared")
         publish()
+    }
+
+    func backupData() -> Data? {
+        try? ClipstashArchive.export(
+            clips: allClips(),
+            images: store.imageFiles(),
+            snippets: store.snippets(),
+            settings: settings,
+            appVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.1.0"
+        )
+    }
+
+    func previewBackup(_ data: Data) -> Result<ArchivePreview, ArchiveFailure> {
+        do {
+            return .success(try ClipstashArchive.validate(data))
+        } catch let error as ArchiveFailure {
+            return .failure(error)
+        } catch {
+            return .failure(.corrupt)
+        }
+    }
+
+    func mergeBackup(_ preview: ArchivePreview) {
+        let added = store.mergeArchive(preview)
+        store.mergeSnippets(preview.snippets)
+        showToast(added == 1 ? "Added 1 clip" : "Added \(added) clips")
+        publish()
+    }
+
+    func replaceBackup(_ preview: ArchivePreview) {
+        store.replaceArchive(preview)
+        if let settings = preview.settings {
+            self.settings = settings
+            settings.save(to: store.directory, suite: sharedFolderID)
+        }
+        showToast("Library replaced")
+        publish()
+    }
+
+    func saveSnippet(title: String, body: String, id: String? = nil) {
+        let snippet = Snippet(id: id ?? UUID().uuidString, title: title, body: body, updatedAt: Date())
+        store.saveSnippet(snippet)
+        publish()
+    }
+
+    func deleteSnippet(id: String) {
+        store.deleteSnippet(id: id)
+        publish()
+    }
+
+    func startQueue(ids: [String]) {
+        store.saveQueue(PasteQueueState(ids: ids, index: 0))
+        publish()
+    }
+
+    func updateQueue(_ state: PasteQueueState) {
+        store.saveQueue(state)
+        publish()
+    }
+
+    func insertNextQueuedClip() {
+        let available = Set(allClips().map(\.id))
+        if let id = queue.currentID(available: available),
+           let clip = allClips().first(where: { $0.id == id }) {
+            copy(clip)
+        }
+        updateQueue(queue.inserting(available: available))
+    }
+
+    func skipQueuedClip() {
+        updateQueue(queue.skipping(available: Set(allClips().map(\.id))))
+    }
+
+    func previousQueuedClip() {
+        updateQueue(queue.previous(available: Set(allClips().map(\.id))))
+    }
+
+    func endQueue() {
+        updateQueue(queue.ended())
+    }
+
+    func recognizePendingImages() {
+        let pending = store.imagesNeedingRecognition()
+        guard !pending.isEmpty else { return }
+        Task { @MainActor in
+            for item in pending {
+                let text = await ImageTextRecognizer.recognize(item.data)
+                store.setRecognizedText(id: item.id, text: text)
+            }
+            reload()
+            publish()
+        }
+    }
+
+    func saveExtractedText(_ text: String) {
+        if let draft = ClipContent.makeDraft(text: text, url: nil, suggestedTitle: nil, imageJPEG: nil, source: .app) {
+            _ = store.capture(draft)
+            showToast("Saved text")
+            publish()
+        }
     }
 
     private func syncSpotlight() {

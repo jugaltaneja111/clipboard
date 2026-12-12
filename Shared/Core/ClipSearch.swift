@@ -11,9 +11,10 @@ enum ClipSearchText {
         email: String?,
         address: String?,
         code: String?,
-        category: String
+        category: String,
+        ocr: String? = nil
     ) -> String {
-        [userTitle, autoTitle, text, url, host, phone, email, address, code, category]
+        [userTitle, autoTitle, text, url, host, phone, email, address, code, category, ocr]
             .compactMap { $0?.lowercased() }
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }

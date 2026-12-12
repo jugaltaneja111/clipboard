@@ -415,6 +415,96 @@ final class ClipStoreTests: XCTestCase {
         XCTAssertTrue(store.deletionLedger().tombstones.isEmpty)
     }
 
+    func testClipstashArchiveValidatesMergesAndReplaces() throws {
+        guard case .saved = store.capture(draft("alpha")) else { return XCTFail("expected save") }
+        let snippet = Snippet(id: "s1", title: "Hello", body: "Hi {{name}}", updatedAt: Date(timeIntervalSince1970: 10))
+        let data = try ClipstashArchive.export(
+            clips: store.fetch(filter: .all, query: ""),
+            images: [:],
+            snippets: [snippet],
+            settings: AppSettings(),
+            appVersion: "1.1.0",
+            createdAt: Date(timeIntervalSince1970: 50)
+        )
+        let preview = try ClipstashArchive.validate(data)
+        XCTAssertEqual(preview.manifest.clipCount, 1)
+        XCTAssertEqual(preview.manifest.snippetCount, 1)
+        var damaged = data
+        damaged[min(40, damaged.count - 1)] ^= 0xFF
+        XCTAssertThrowsError(try ClipstashArchive.validate(damaged))
+
+        XCTAssertEqual(store.mergeArchive(preview), 0)
+        let other = ClipStore(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true))
+        XCTAssertEqual(other.mergeArchive(preview), 1)
+        XCTAssertEqual(other.mergeArchive(preview), 0)
+        _ = other.capture(draft("extra"))
+        other.replaceArchive(preview)
+        XCTAssertEqual(other.fetch(filter: .all, query: "").map(\.text), ["alpha"])
+        XCTAssertEqual(other.snippets().map(\.id), ["s1"])
+    }
+
+    func testHistorySectionsKeepPinnedOutOfTheDateGroups() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        func clip(_ text: String, daysAgo: Int, pinned: Bool) -> ClipRecord {
+            ClipRecord(
+                id: text, createdAt: now.addingTimeInterval(Double(-daysAgo) * 86_400), text: text,
+                imageFilename: nil, category: .text, userTitle: nil, autoTitle: text, isPinned: pinned,
+                contentHash: text, source: .app, url: nil, host: nil, phone: nil, email: nil, address: nil, code: nil
+            )
+        }
+        let sections = HistoryGrouping.sections(
+            clips: [clip("pin", daysAgo: 0, pinned: true), clip("today", daysAgo: 0, pinned: false), clip("old", daysAgo: 30, pinned: false)],
+            now: now,
+            calendar: calendar
+        )
+        XCTAssertEqual(sections.map(\.bucket), [.pinned, .today, .older])
+        XCTAssertEqual(sections.first?.clips.map(\.id), ["pin"])
+        let datedIDs = sections.filter { $0.bucket != .pinned }.flatMap { $0.clips.map(\.id) }
+        XCTAssertFalse(datedIDs.contains("pin"))
+        XCTAssertEqual(datedIDs, ["today", "old"])
+    }
+
+    func testRecognizedImageTextIsSearchableAndRemovedWithTheClip() {
+        guard case .saved(let clip) = store.capture(ClipDraft(text: nil, imageJPEG: Data("img".utf8), suggestedTitle: nil, source: .app)) else {
+            return XCTFail("expected image")
+        }
+        store.setRecognizedText(id: clip.id, text: "boarding pass 42")
+        XCTAssertEqual(store.fetch(filter: .all, query: "boarding").map(\.id), [clip.id])
+        XCTAssertEqual(store.fetch(filter: .all, query: "boarding").first?.ocrText, "boarding pass 42")
+        store.delete(ids: [clip.id])
+        XCTAssertTrue(store.fetch(filter: .all, query: "boarding").isEmpty)
+        XCTAssertEqual(store.count(), 0)
+    }
+
+    func testSnippetPlaceholdersExpandAndPromptForCustomFields() {
+        let body = "Hi {{name}}, today is {{date}} at {{time}}. Code {{gate}}."
+        XCTAssertEqual(SnippetTemplate.promptFields(in: body), ["name", "gate"])
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let expanded = SnippetTemplate.expand(body: body, values: ["name": "Ada", "gate": "B4"], now: now)
+        XCTAssertTrue(expanded.contains("Hi Ada"))
+        XCTAssertTrue(expanded.contains("B4"))
+        XCTAssertFalse(expanded.contains("{{name}}"))
+        XCTAssertFalse(expanded.contains("{{date}}"))
+    }
+
+    func testPasteQueueSkipsDeletedClipsAndMoves() {
+        var queue = PasteQueueState(ids: ["a", "b", "c"], index: 0)
+        let available: Set<String> = ["a", "c"]
+        XCTAssertEqual(queue.currentID(available: available), "a")
+        XCTAssertEqual(queue.progress(available: available).current, 1)
+        XCTAssertEqual(queue.progress(available: available).total, 2)
+        queue = queue.inserting(available: available)
+        XCTAssertEqual(queue.currentID(available: available), "c")
+        queue = queue.skipping(available: available)
+        XCTAssertNil(queue.currentID(available: available))
+        queue = PasteQueueState(ids: ["a", "b", "c"], index: 2)
+        XCTAssertEqual(queue.previous(available: available).currentID(available: available), "a")
+        XCTAssertEqual(queue.ended(), .idle)
+        XCTAssertEqual(PasteQueueState.reordered(["a", "b", "c"], from: IndexSet(integer: 0), to: 2), ["b", "a", "c"])
+    }
+
     func testFilteredEmptyStates() {
         let emptyLibrary = HistoryEmptyState.resolve(storedCount: 0, visibleCount: 0, filter: .image, query: "")
         XCTAssertEqual(emptyLibrary, .firstUse)

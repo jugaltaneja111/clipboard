@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 
 struct SettingsView: View {
     @EnvironmentObject private var library: ClipLibrary
@@ -8,6 +9,12 @@ struct SettingsView: View {
     @State private var shortcutGuide = false
     @State private var confirmingDeleteAll = false
     @State private var shareItem: ShareFile?
+    @State private var exportArchive = false
+    @State private var importArchive = false
+    @State private var archiveData = Data()
+    @State private var archivePreview: ArchivePreview?
+    @State private var archiveError = ""
+    @State private var snippetsPresented = false
 
     var body: some View {
         NavigationStack {
@@ -39,6 +46,42 @@ struct SettingsView: View {
             }
             .sheet(isPresented: $confirmingDeleteAll) {
                 ClearHistorySheet(isPresented: $confirmingDeleteAll)
+            }
+            .sheet(isPresented: $snippetsPresented) {
+                SnippetsView()
+            }
+            .sheet(item: $archivePreview) { preview in
+                ArchivePreviewSheet(preview: preview) { mode in
+                    if mode == .merge {
+                        library.mergeBackup(preview)
+                    } else {
+                        library.replaceBackup(preview)
+                    }
+                    archivePreview = nil
+                }
+            }
+            .fileExporter(isPresented: $exportArchive, document: ArchiveFile(data: archiveData), contentType: .data, defaultFilename: "Clipstash.clipstash") { _ in }
+            .fileImporter(isPresented: $importArchive, allowedContentTypes: [.data, .json]) { result in
+                guard case .success(let url) = result, url.startAccessingSecurityScopedResource() else {
+                    archiveError = "Couldn't open that file."
+                    return
+                }
+                defer { url.stopAccessingSecurityScopedResource() }
+                guard let data = try? Data(contentsOf: url) else {
+                    archiveError = "Couldn't read that file."
+                    return
+                }
+                switch library.previewBackup(data) {
+                case .success(let preview):
+                    archivePreview = preview
+                case .failure(let error):
+                    archiveError = error.message
+                }
+            }
+            .alert("Backup", isPresented: Binding(get: { !archiveError.isEmpty }, set: { if !$0 { archiveError = "" } })) {
+                Button("OK", role: .cancel) { archiveError = "" }
+            } message: {
+                Text(archiveError)
             }
         }
     }
@@ -123,14 +166,32 @@ struct SettingsView: View {
                     shareItem = ShareFile(url: url)
                 }
             } label: {
-                settingsLabel("Export as text", symbol: "square.and.arrow.up", color: AppTheme.forest)
+                settingsLabel("Export as portable text", symbol: "square.and.arrow.up", color: AppTheme.forest)
             }
             Button {
                 if let url = ClipExport.write(clips: library.allClips(), format: .json) {
                     shareItem = ShareFile(url: url)
                 }
             } label: {
-                settingsLabel("Export as JSON", symbol: "doc.text", color: AppTheme.forest)
+                settingsLabel("Export as portable JSON", symbol: "doc.text", color: AppTheme.forest)
+            }
+            Button {
+                if let data = library.backupData() {
+                    archiveData = data
+                    exportArchive = true
+                }
+            } label: {
+                settingsLabel("Back up to .clipstash", symbol: "archivebox", color: AppTheme.forest)
+            }
+            Button {
+                importArchive = true
+            } label: {
+                settingsLabel("Restore from .clipstash", symbol: "arrow.down.doc", color: AppTheme.forest)
+            }
+            Button {
+                snippetsPresented = true
+            } label: {
+                settingsLabel("Snippets", symbol: "text.badge.plus", color: AppTheme.copper)
             }
             Button(role: .destructive) {
                 confirmingDeleteAll = true
@@ -272,6 +333,58 @@ struct ClearHistorySheet: View {
         .presentationDetents([.medium])
         .onAppear { clearClipboard = false }
     }
+}
+
+struct ArchiveFile: FileDocument {
+    static var readableContentTypes: [UTType] { [.data] }
+    var data: Data
+
+    init(data: Data) { self.data = data }
+    init(configuration: ReadConfiguration) throws {
+        data = configuration.file.regularFileContents ?? Data()
+    }
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
+        FileWrapper(regularFileWithContents: data)
+    }
+}
+
+private struct ArchivePreviewSheet: View {
+    let preview: ArchivePreview
+    var apply: (ArchiveApplyMode) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            List {
+                LabeledContent("Clips", value: "\(preview.manifest.clipCount)")
+                LabeledContent("Pictures", value: "\(preview.manifest.imageCount)")
+                LabeledContent("Snippets", value: "\(preview.manifest.snippetCount)")
+                LabeledContent("Backup version", value: preview.manifest.appVersion)
+            }
+            .navigationTitle("Restore backup")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+            }
+            .safeAreaInset(edge: .bottom) {
+                VStack(spacing: 8) {
+                    Button("Merge") { apply(.merge) }
+                        .buttonStyle(.borderedProminent)
+                    Button("Replace library") { apply(.replace) }
+                        .buttonStyle(.bordered)
+                        .tint(AppTheme.danger)
+                }
+                .padding()
+            }
+        }
+    }
+}
+
+enum ArchiveApplyMode {
+    case merge
+    case replace
 }
 
 private enum ClipVersion {

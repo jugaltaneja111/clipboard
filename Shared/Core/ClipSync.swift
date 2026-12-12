@@ -149,6 +149,32 @@ enum HistoryMerge {
     }
 }
 
+enum SnippetSync {
+    static func synchronize(store: ClipStore) {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .secondsSince1970
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .secondsSince1970
+        if let data = KeychainVault.loadAccount("snippets"),
+           let remote = try? decoder.decode([Snippet].self, from: data) {
+            store.mergeSnippets(remote)
+        }
+        if let data = try? encoder.encode(store.snippets()) {
+            KeychainVault.saveAccount("snippets", data: data)
+        }
+        if let data = KeychainVault.loadAccount("paste-queue"),
+           let remote = try? decoder.decode(PasteQueueState.self, from: data) {
+            let local = store.loadQueue()
+            if !local.isActive && remote.isActive {
+                store.saveQueue(remote)
+            }
+        }
+        if let data = try? encoder.encode(store.loadQueue()) {
+            KeychainVault.saveAccount("paste-queue", data: data)
+        }
+    }
+}
+
 enum ClipSync {
     static let sharedGroupSuffix = "com.clipstash.shared"
 
@@ -176,6 +202,7 @@ enum ClipSync {
         } else {
             _ = purge(store: store, settings: settings)
         }
+        SnippetSync.synchronize(store: store)
         return (method, settings)
     }
 
@@ -318,6 +345,16 @@ enum KeychainVault {
     static func loadClipboard() -> ClipboardSyncBlob? {
         guard let group = sharedGroup(), let data = load(account: clipboardAccount, group: group) else { return nil }
         return try? JSONDecoder().decode(ClipboardSyncBlob.self, from: data)
+    }
+
+    static func loadAccount(_ account: String) -> Data? {
+        guard let group = sharedGroup() else { return nil }
+        return load(account: account, group: group)
+    }
+
+    static func saveAccount(_ account: String, data: Data) {
+        guard let group = sharedGroup() else { return }
+        _ = save(data, account: account, group: group)
     }
 
     static func saveClipboard(_ blob: ClipboardSyncBlob, group: String) {

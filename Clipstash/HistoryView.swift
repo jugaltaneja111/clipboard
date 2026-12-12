@@ -38,6 +38,9 @@ struct HistoryView: View {
                     .buttonStyle(.plain)
                 }
                 filterBar
+                if library.queue.isActive {
+                    queueBanner
+                }
                 content
             }
             .background(AppTheme.background)
@@ -158,16 +161,9 @@ struct HistoryView: View {
     private var list: some View {
         ScrollViewReader { proxy in
             List {
-                if !pinned.isEmpty && library.filter != .pinned {
-                    Section("Pinned") {
-                        ForEach(pinned) { clip in
-                            row(clip).id(clip.id)
-                        }
-                    }
-                }
-                if library.filter == .pinned || !recent.isEmpty {
-                    Section(library.filter == .pinned ? "Pinned" : "Recent") {
-                        ForEach(library.filter == .pinned ? library.clips : recent) { clip in
+                ForEach(displaySections, id: \.bucket) { section in
+                    Section(section.bucket.title) {
+                        ForEach(section.clips) { clip in
                             row(clip).id(clip.id)
                         }
                     }
@@ -248,8 +244,9 @@ struct HistoryView: View {
             }
     }
 
-    private var pinned: [ClipRecord] { library.clips.filter(\.isPinned) }
-    private var recent: [ClipRecord] { library.clips.filter { !$0.isPinned } }
+    private var displaySections: [(bucket: HistoryBucket, clips: [ClipRecord])] {
+        HistoryGrouping.sections(clips: library.clips, now: Date())
+    }
 
     private func row(_ clip: ClipRecord) -> some View {
         let isSelected = selectedIDs.contains(clip.id)
@@ -371,33 +368,79 @@ struct HistoryView: View {
         }
     }
 
+    private var primaryFilters: [ClipFilter] { [.all, .pinned, .link, .image] }
+    private var moreFilters: [ClipFilter] { [.text, .phone, .email, .address, .code] }
+    private var moreFilterActive: Bool { moreFilters.contains(library.filter) }
+
     private var filterBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                ForEach(ClipFilter.allCases) { filter in
-                    let selected = library.filter == filter
-                    Button {
+                ForEach(primaryFilters) { filter in
+                    filterChip(filter.label, selected: library.filter == filter) {
                         library.filter = filter
-                    } label: {
-                        Text(filter.label)
-                            .font(.subheadline.weight(.semibold))
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 8)
-                            .foregroundStyle(selected ? AppTheme.background : AppTheme.ink)
-                            .background(selected ? Color(uiColor: library.settings.accent.uiColor) : AppTheme.card, in: Capsule())
-                            .overlay {
-                                if !selected {
-                                    Capsule().stroke(AppTheme.line, lineWidth: 1)
-                                }
-                            }
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(selected ? .isSelected : [])
+                }
+                Menu {
+                    ForEach(moreFilters) { filter in
+                        Button(filter.label) { library.filter = filter }
+                    }
+                } label: {
+                    filterChip(moreFilterActive ? library.filter.label : "More", selected: moreFilterActive) {}
+                }
+                if moreFilterActive {
+                    Button("Reset") { library.filter = .all }
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(AppTheme.copper)
                 }
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 8)
         }
+    }
+
+    private func filterChip(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .foregroundStyle(selected ? AppTheme.background : AppTheme.ink)
+                .background(selected ? Color(uiColor: library.settings.accent.uiColor) : AppTheme.card, in: Capsule())
+                .overlay {
+                    if !selected {
+                        Capsule().stroke(AppTheme.line, lineWidth: 1)
+                    }
+                }
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private var queueBanner: some View {
+        let available = Set(library.allClips().map(\.id))
+        let progress = library.queue.progress(available: available)
+        let title = library.queue.currentID(available: available).flatMap { id in
+            library.allClips().first { $0.id == id }?.displayTitle
+        } ?? "Missing clip"
+        return VStack(alignment: .leading, spacing: 8) {
+            Text("Paste queue · \(progress.current) of \(progress.total)")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(AppTheme.muted)
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(AppTheme.ink)
+                .lineLimit(1)
+            HStack {
+                Button("Previous") { library.previousQueuedClip() }
+                Button("Insert") { library.insertNextQueuedClip() }
+                Button("Skip") { library.skipQueuedClip() }
+                Button("End Queue") { library.endQueue() }
+            }
+            .font(.subheadline.weight(.semibold))
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(AppTheme.card)
     }
 
     private var emptyPresentation: HistoryEmptyState {
@@ -522,6 +565,12 @@ struct HistoryView: View {
                 batchButton("Delete Selected", mode: .deleteSelected)
                 batchButton("Keep Only Selected", mode: .keepSelected)
             }
+            Button("Start Paste Queue") {
+                library.startQueue(ids: orderedIDs.filter { selectedIDs.contains($0) })
+                exitSelection()
+            }
+            .font(.subheadline.weight(.semibold))
+            .disabled(selectedIDs.isEmpty)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
@@ -579,7 +628,7 @@ struct HistoryView: View {
         BatchSelection.idsToDelete(visibleIDs: visibleIDs, selectedIDs: selectedIDs, mode: mode).count
     }
 
-    private var orderedIDs: [String] { library.clips.map(\.id) }
+    private var orderedIDs: [String] { displaySections.flatMap { $0.clips.map(\.id) } }
 
     private func toggleSelection(_ clip: ClipRecord) {
         toggleSelection(id: clip.id)

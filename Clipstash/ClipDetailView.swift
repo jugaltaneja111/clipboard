@@ -15,6 +15,7 @@ struct ClipDetailView: View {
                 VStack(alignment: .leading, spacing: 18) {
                     header
                     preview
+                    recognizedText
                     actions
                     facts
                 }
@@ -74,6 +75,37 @@ struct ClipDetailView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(14)
                 .background(AppTheme.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        }
+    }
+
+    private var liveClip: ClipRecord {
+        library.clips.first { $0.id == clip.id } ?? clip
+    }
+
+    @ViewBuilder
+    private var recognizedText: some View {
+        if let text = liveClip.ocrText, !text.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Text in this picture")
+                    .font(.headline)
+                    .foregroundStyle(AppTheme.ink)
+                Text(text)
+                    .font(.body)
+                    .foregroundStyle(AppTheme.ink)
+                    .textSelection(.enabled)
+                Button("Copy recognized text") { library.copyText(text) }
+                Button("Save recognized text") { library.saveExtractedText(text) }
+                ForEach(ExtractedContacts.find(in: text), id: \.value) { item in
+                    if let url = item.url {
+                        Link(item.label, destination: url)
+                    } else {
+                        Button(item.label) { library.copyText(item.value) }
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(14)
+            .background(AppTheme.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
     }
 
@@ -153,5 +185,30 @@ struct ClipDetailView: View {
         .foregroundStyle(destructive ? AppTheme.danger : AppTheme.ink)
         .padding(14)
         .background(AppTheme.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+}
+
+struct ExtractedContact: Equatable {
+    var label: String
+    var value: String
+    var url: URL?
+}
+
+enum ExtractedContacts {
+    static func find(in text: String) -> [ExtractedContact] {
+        guard let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue | NSTextCheckingResult.CheckingType.phoneNumber.rawValue) else {
+            return []
+        }
+        return detector.matches(in: text, range: NSRange(text.startIndex..., in: text)).compactMap { match in
+            guard let range = Range(match.range, in: text) else { return nil }
+            let value = String(text[range])
+            if let url = match.url {
+                return ExtractedContact(label: value, value: value, url: url)
+            }
+            if let phone = match.phoneNumber {
+                return ExtractedContact(label: phone, value: phone, url: URL(string: "tel:\(phone.filter(\.isNumber))"))
+            }
+            return nil
+        }
     }
 }

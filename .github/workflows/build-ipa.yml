@@ -40,18 +40,18 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           cat > release-notes.md << 'EOF'
-          # Clipstash 1.0.11
+          # Clipstash 1.1.0
 
           Unsigned iPhone app. Sideloadly signs it with your Apple ID.
 
           Download **Clipstash.ipa** from the assets below. Install steps are in the [README](https://github.com/jugaltaneja111/clipboard/blob/main/README.md).
 
-          1.0.11 finds clips by their renamed titles, confirms copied pictures on the keyboard, adds Undo for a single delete, and shows a clearer empty state for each filter.
+          1.1.0 adds full .clipstash backups, a compact keyboard search, date groups, on-device text recognition for pictures, snippets, and a paste queue.
           EOF
-          if gh release view v1.0.11 >/dev/null 2>&1; then
-            gh release delete v1.0.11 --yes --cleanup-tag
+          if gh release view v1.1.0 >/dev/null 2>&1; then
+            gh release delete v1.1.0 --yes --cleanup-tag
           fi
-          gh release create v1.0.11 Clipstash.ipa \
+          gh release create v1.1.0 Clipstash.ipa \
             --target "${GITHUB_SHA}" \
-            --title "Clipstash 1.0.11" \
+            --title "Clipstash 1.1.0" \
             --notes-file release-notes.md
