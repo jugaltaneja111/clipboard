@@ -934,7 +934,8 @@ final class ClipStore {
         email: String?,
         address: String?,
         code: String?,
-        titleUpdatedAt: Date? = nil
+        titleUpdatedAt: Date? = nil,
+        ocrText: String? = nil
     ) -> ClipRecord {
         ClipRecord(
             id: id,
@@ -953,7 +954,8 @@ final class ClipStore {
             email: email,
             address: address,
             code: code,
-            titleUpdatedAt: titleUpdatedAt
+            titleUpdatedAt: titleUpdatedAt,
+            ocrText: ocrText
         )
     }
 
