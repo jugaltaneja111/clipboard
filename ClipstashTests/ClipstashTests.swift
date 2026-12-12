@@ -298,6 +298,40 @@ final class ClipStoreTests: XCTestCase {
         )
     }
 
+    func testRangeDragSelectsAndShrinksBackToTheBaseline() {
+        let ids = ["a", "b", "c", "d", "e"]
+        let drag = RangeDrag(anchor: 1, selecting: true, baseline: ["e"])
+        XCTAssertEqual(drag.applied(to: ids, currentIndex: 3), Set(["b", "c", "d", "e"]))
+        XCTAssertEqual(drag.applied(to: ids, currentIndex: 1), Set(["b", "e"]))
+        XCTAssertEqual(drag.applied(to: ids, currentIndex: 0), Set(["a", "b", "e"]))
+    }
+
+    func testRangeDragDeselectsAndRestoresWhenTheRangeShrinks() {
+        let ids = ["a", "b", "c", "d"]
+        let drag = RangeDrag(anchor: 0, selecting: false, baseline: ["a", "b", "d"])
+        XCTAssertEqual(drag.applied(to: ids, currentIndex: 2), Set(["d"]))
+        XCTAssertEqual(drag.applied(to: ids, currentIndex: 0), Set(["b", "d"]))
+    }
+
+    func testRangeDragClampsPastTheEnds() {
+        let drag = RangeDrag(anchor: 0, selecting: true, baseline: [])
+        XCTAssertEqual(drag.applied(to: ["a", "b"], currentIndex: 20), Set(["a", "b"]))
+        XCTAssertEqual(drag.applied(to: ["a", "b"], currentIndex: -3), Set(["a"]))
+    }
+
+    func testRowLocatorFindsTheRowUnderTheFinger() {
+        let spans = [
+            RowLocator.Span(minY: 0, maxY: 40),
+            RowLocator.Span(minY: 40, maxY: 80),
+            RowLocator.Span(minY: 80, maxY: 120)
+        ]
+        XCTAssertEqual(RowLocator.index(at: -10, spans: spans), 0)
+        XCTAssertEqual(RowLocator.index(at: 10, spans: spans), 0)
+        XCTAssertEqual(RowLocator.index(at: 55, spans: spans), 1)
+        XCTAssertEqual(RowLocator.index(at: 200, spans: spans), 2)
+        XCTAssertNil(RowLocator.index(at: 0, spans: []))
+    }
+
     func testTombstonesExpireAfterNinetyDays() {
         var ledger = DeletionLedger(
             tombstones: [DeletionTombstone(contentHash: "old", deletedAt: Date().addingTimeInterval(-91 * 86_400))],

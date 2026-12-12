@@ -14,6 +14,15 @@ struct HistoryView: View {
     @State private var selecting = false
     @State private var selectedIDs: Set<String> = []
     @State private var pendingBatch: BatchSelection.Mode?
+    @State private var dragSession: RangeDrag?
+    @State private var dragIndex: Int?
+    @State private var fingerY: CGFloat?
+    @State private var rowFrames: [String: CGRect] = [:]
+    @State private var listFrame: CGRect = .zero
+    @State private var autoScrollDirection = 0
+    @State private var autoScrollTask: Task<Void, Never>?
+    @State private var scrollTarget: String?
+    @State private var selectionFeedback = UISelectionFeedbackGenerator()
 
     var body: some View {
         NavigationStack {
@@ -130,6 +139,9 @@ struct HistoryView: View {
                 Text(batchDialogMessage)
             }
             .overlay(alignment: .bottom) { toast }
+            .onDisappear {
+                autoScrollTask?.cancel()
+            }
         }
     }
 
@@ -144,24 +156,96 @@ struct HistoryView: View {
     }
 
     private var list: some View {
-        List {
-            if !pinned.isEmpty && library.filter != .pinned {
-                Section("Pinned") {
-                    ForEach(pinned) { clip in
-                        row(clip)
+        ScrollViewReader { proxy in
+            List {
+                if !pinned.isEmpty && library.filter != .pinned {
+                    Section("Pinned") {
+                        ForEach(pinned) { clip in
+                            row(clip).id(clip.id)
+                        }
+                    }
+                }
+                if library.filter == .pinned || !recent.isEmpty {
+                    Section(library.filter == .pinned ? "Pinned" : "Recent") {
+                        ForEach(library.filter == .pinned ? library.clips : recent) { clip in
+                            row(clip).id(clip.id)
+                        }
                     }
                 }
             }
-            if library.filter == .pinned || !recent.isEmpty {
-                Section(library.filter == .pinned ? "Pinned" : "Recent") {
-                    ForEach(library.filter == .pinned ? library.clips : recent) { clip in
-                        row(clip)
-                    }
+            .listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
+            .overlay(alignment: .leading) {
+                if selecting {
+                    selectionStrip
+                }
+            }
+            .overlay {
+                GeometryReader { geo in
+                    Color.clear.preference(key: ListFrameKey.self, value: geo.frame(in: .global))
+                }
+                .allowsHitTesting(false)
+            }
+            .onPreferenceChange(RowFrameKey.self) { frames in
+                rowFrames = frames
+                guard dragSession != nil, autoScrollDirection == 0, let fingerY, let index = index(at: fingerY) else { return }
+                applyDrag(currentIndex: index)
+            }
+            .onPreferenceChange(ListFrameKey.self) { listFrame = $0 }
+            .onChange(of: scrollTarget) { _, id in
+                guard let id else { return }
+                withAnimation(.linear(duration: 0.08)) {
+                    proxy.scrollTo(id, anchor: autoScrollDirection < 0 ? .top : .bottom)
                 }
             }
         }
-        .listStyle(.insetGrouped)
-        .scrollContentBackground(.hidden)
+    }
+
+    private var selectionStrip: some View {
+        HStack(spacing: 0) {
+            Color.clear
+                .frame(width: stripLeading)
+                .allowsHitTesting(false)
+            Color.clear
+                .frame(width: 44)
+                .contentShape(Rectangle())
+                .highPriorityGesture(selectionDrag)
+            Color.clear
+                .frame(maxWidth: .infinity)
+                .allowsHitTesting(false)
+        }
+        .accessibilityHidden(true)
+    }
+
+    private var stripLeading: CGFloat {
+        guard listFrame.width > 1 else { return 16 }
+        let origins = orderedIDs.compactMap { rowFrames[$0]?.minX }
+        guard let minX = origins.min() else { return 16 }
+        return max(0, minX - listFrame.minX)
+    }
+
+    private var selectionDrag: some Gesture {
+        DragGesture(minimumDistance: 0, coordinateSpace: .global)
+            .onChanged { value in
+                let travel = hypot(value.translation.width, value.translation.height)
+                guard travel >= 8 else { return }
+                if dragSession == nil {
+                    guard let id = clipID(at: value.startLocation.y) else { return }
+                    beginDrag(at: id)
+                }
+                updateDrag(fingerY: value.location.y)
+            }
+            .onEnded { value in
+                let travel = hypot(value.translation.width, value.translation.height)
+                if travel < 8 {
+                    cancelDrag()
+                    if let id = clipID(at: value.location.y) ?? clipID(at: value.startLocation.y) {
+                        toggleSelection(id: id)
+                    }
+                } else {
+                    endDrag()
+                }
+            }
     }
 
     private var pinned: [ClipRecord] { library.clips.filter(\.isPinned) }
@@ -174,6 +258,7 @@ struct HistoryView: View {
                 Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
                     .font(.title3)
                     .foregroundStyle(isSelected ? Color(uiColor: library.settings.accent.uiColor) : AppTheme.muted)
+                    .frame(width: 28, height: 44)
                     .accessibilityLabel(isSelected ? "Selected" : "Not selected")
             }
             Button {
@@ -227,6 +312,11 @@ struct HistoryView: View {
                 }
                 .buttonStyle(.borderless)
                 .accessibilityLabel("Details for \(clip.displayTitle)")
+            }
+        }
+        .background {
+            GeometryReader { geo in
+                Color.clear.preference(key: RowFrameKey.self, value: [clip.id: geo.frame(in: .global)])
             }
         }
         .listRowBackground(isSelected ? Color(uiColor: library.settings.accent.uiColor).opacity(0.16) : AppTheme.card)
@@ -461,15 +551,119 @@ struct HistoryView: View {
         BatchSelection.idsToDelete(visibleIDs: visibleIDs, selectedIDs: selectedIDs, mode: mode).count
     }
 
+    private var orderedIDs: [String] { library.clips.map(\.id) }
+
     private func toggleSelection(_ clip: ClipRecord) {
-        if selectedIDs.contains(clip.id) {
-            selectedIDs.remove(clip.id)
+        toggleSelection(id: clip.id)
+    }
+
+    private func toggleSelection(id: String) {
+        if selectedIDs.contains(id) {
+            selectedIDs.remove(id)
         } else {
-            selectedIDs.insert(clip.id)
+            selectedIDs.insert(id)
         }
     }
 
+    private func beginDrag(at id: String) {
+        guard let index = orderedIDs.firstIndex(of: id) else { return }
+        selectionFeedback.prepare()
+        dragSession = RangeDrag(anchor: index, selecting: !selectedIDs.contains(id), baseline: selectedIDs)
+        applyDrag(currentIndex: index)
+    }
+
+    private func updateDrag(fingerY: CGFloat) {
+        self.fingerY = fingerY
+        let direction = edgeDirection(for: fingerY)
+        if direction != autoScrollDirection {
+            restartAutoScroll(direction: direction)
+        }
+        if direction == 0, let index = index(at: fingerY) {
+            applyDrag(currentIndex: index)
+        }
+    }
+
+    private func applyDrag(currentIndex: Int) {
+        guard let dragSession else { return }
+        let ids = orderedIDs
+        guard !ids.isEmpty else { return }
+        let next = dragSession.applied(to: ids, currentIndex: currentIndex)
+        dragIndex = min(max(currentIndex, 0), ids.count - 1)
+        guard next != selectedIDs else { return }
+        selectionFeedback.selectionChanged()
+        selectedIDs = next
+    }
+
+    private func endDrag() {
+        restartAutoScroll(direction: 0)
+        dragSession = nil
+        dragIndex = nil
+        fingerY = nil
+        scrollTarget = nil
+    }
+
+    private func cancelDrag() {
+        if let baseline = dragSession?.baseline {
+            selectedIDs = baseline
+        }
+        endDrag()
+    }
+
+    private func edgeDirection(for y: CGFloat) -> Int {
+        guard listFrame.height > 1 else { return 0 }
+        let margin: CGFloat = 72
+        if y <= listFrame.minY + margin { return -1 }
+        if y >= listFrame.maxY - margin { return 1 }
+        return 0
+    }
+
+    private func index(at y: CGFloat) -> Int? {
+        let ids = orderedIDs
+        var spans: [RowLocator.Span] = []
+        var indices: [Int] = []
+        for (offset, id) in ids.enumerated() {
+            guard let frame = rowFrames[id], frame.height > 1 else { continue }
+            spans.append(RowLocator.Span(minY: frame.minY, maxY: frame.maxY))
+            indices.append(offset)
+        }
+        guard let spanIndex = RowLocator.index(at: y, spans: spans), indices.indices.contains(spanIndex) else { return nil }
+        return indices[spanIndex]
+    }
+
+    private func clipID(at y: CGFloat) -> String? {
+        guard let index = index(at: y) else { return nil }
+        let ids = orderedIDs
+        guard ids.indices.contains(index) else { return nil }
+        return ids[index]
+    }
+
+    private func restartAutoScroll(direction: Int) {
+        autoScrollDirection = direction
+        autoScrollTask?.cancel()
+        autoScrollTask = nil
+        guard direction != 0 else { return }
+        autoScrollTask = Task { @MainActor in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 90_000_000)
+                if Task.isCancelled { return }
+                stepAutoScroll()
+            }
+        }
+    }
+
+    private func stepAutoScroll() {
+        guard dragSession != nil, fingerY != nil else { return }
+        let ids = orderedIDs
+        guard !ids.isEmpty else { return }
+        let base = dragIndex ?? 0
+        let next = min(max(base + autoScrollDirection, 0), ids.count - 1)
+        guard next != base else { return }
+        applyDrag(currentIndex: next)
+        scrollTarget = ids[next]
+    }
+
     private func exitSelection() {
+        endDrag()
         selecting = false
         selectedIDs.removeAll()
         pendingBatch = nil
@@ -494,6 +688,21 @@ struct HistoryView: View {
         if clip.isPinned { parts.append("pinned") }
         parts.append(ClipTime.short(clip.createdAt))
         return parts.joined(separator: ", ")
+    }
+}
+
+private struct RowFrameKey: PreferenceKey {
+    static var defaultValue: [String: CGRect] = [:]
+    static func reduce(value: inout [String: CGRect], nextValue: () -> [String: CGRect]) {
+        value.merge(nextValue(), uniquingKeysWith: { $1 })
+    }
+}
+
+private struct ListFrameKey: PreferenceKey {
+    static var defaultValue: CGRect = .zero
+    static func reduce(value: inout CGRect, nextValue: () -> CGRect) {
+        let next = nextValue()
+        if next != .zero { value = next }
     }
 }
 
