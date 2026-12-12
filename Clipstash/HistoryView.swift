@@ -11,6 +11,9 @@ struct HistoryView: View {
     @State private var confirmingDeleteAll = false
     @State private var settingsPresented = false
     @State private var pendingDelete: ClipRecord?
+    @State private var selecting = false
+    @State private var selectedIDs: Set<String> = []
+    @State private var pendingBatch: BatchSelection.Mode?
 
     var body: some View {
         NavigationStack {
@@ -33,25 +36,37 @@ struct HistoryView: View {
             .navigationBarTitleDisplayMode(.inline)
             .searchable(text: $library.query, prompt: "Search clips")
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    if selecting {
+                        Button("Cancel") { exitSelection() }
+                    } else {
+                        Button("Select") { selecting = true }
+                            .disabled(library.clips.isEmpty)
+                    }
+                }
                 ToolbarItem(placement: .principal) {
-                    Text("Clipstash")
+                    Text(selecting ? selectionTitle : "Clipstash")
                         .font(.headline)
                         .foregroundStyle(AppTheme.ink)
                         .accessibilityAddTraits(.isHeader)
                 }
                 ToolbarItemGroup(placement: .topBarTrailing) {
-                    Button {
-                        settingsPresented = true
-                    } label: {
-                        Image(systemName: "gearshape")
+                    if selecting {
+                        Button("Done") { exitSelection() }
+                    } else {
+                        Button {
+                            settingsPresented = true
+                        } label: {
+                            Image(systemName: "gearshape")
+                        }
+                        .accessibilityLabel("Settings")
+                        Button {
+                            guidePresented = true
+                        } label: {
+                            Image(systemName: "questionmark.circle")
+                        }
+                        .accessibilityLabel("How Clipstash works")
                     }
-                    .accessibilityLabel("Settings")
-                    Button {
-                        guidePresented = true
-                    } label: {
-                        Image(systemName: "questionmark.circle")
-                    }
-                    .accessibilityLabel("How Clipstash works")
                 }
             }
             .refreshable {
@@ -59,6 +74,14 @@ struct HistoryView: View {
             }
             .onChange(of: library.query) { _, _ in library.reload() }
             .onChange(of: library.filter) { _, _ in library.reload() }
+            .onChange(of: library.clips.map(\.id)) { _, ids in
+                selectedIDs.formIntersection(ids)
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if selecting && !library.clips.isEmpty {
+                    selectionBar
+                }
+            }
             .sheet(isPresented: $guidePresented) {
                 GuideView(confirmingDeleteAll: $confirmingDeleteAll)
             }
@@ -92,6 +115,19 @@ struct HistoryView: View {
             }
             .sheet(isPresented: $confirmingDeleteAll) {
                 ClearHistorySheet(isPresented: $confirmingDeleteAll)
+            }
+            .confirmationDialog(batchDialogTitle, isPresented: Binding(
+                get: { pendingBatch != nil },
+                set: { if !$0 { pendingBatch = nil } }
+            ), titleVisibility: .visible) {
+                Button(batchDialogTitle, role: .destructive) {
+                    if let pendingBatch {
+                        applyBatch(pendingBatch)
+                    }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text(batchDialogMessage)
             }
             .overlay(alignment: .bottom) { toast }
         }
@@ -132,9 +168,20 @@ struct HistoryView: View {
     private var recent: [ClipRecord] { library.clips.filter { !$0.isPinned } }
 
     private func row(_ clip: ClipRecord) -> some View {
-        HStack(alignment: .center, spacing: 12) {
+        let isSelected = selectedIDs.contains(clip.id)
+        return HStack(alignment: .center, spacing: 12) {
+            if selecting {
+                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                    .font(.title3)
+                    .foregroundStyle(isSelected ? Color(uiColor: library.settings.accent.uiColor) : AppTheme.muted)
+                    .accessibilityLabel(isSelected ? "Selected" : "Not selected")
+            }
             Button {
-                library.copy(clip)
+                if selecting {
+                    toggleSelection(clip)
+                } else {
+                    library.copy(clip)
+                }
             } label: {
                 HStack(alignment: .center, spacing: 12) {
                     CategoryIcon(category: clip.category, hasImage: clip.hasImage, imageURL: library.store.imageURL(for: clip))
@@ -166,36 +213,44 @@ struct HistoryView: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel(accessibilityText(clip))
-            .accessibilityHint("Copies this clip")
+            .accessibilityHint(selecting ? "Selects this clip" : "Copies this clip")
+            .accessibilityAddTraits(isSelected ? .isSelected : [])
 
-            Button {
-                detail = clip
-            } label: {
-                Image(systemName: "info.circle")
-                    .font(.body)
-                    .foregroundStyle(AppTheme.muted)
-                    .frame(width: 32, height: 44)
+            if !selecting {
+                Button {
+                    detail = clip
+                } label: {
+                    Image(systemName: "info.circle")
+                        .font(.body)
+                        .foregroundStyle(AppTheme.muted)
+                        .frame(width: 32, height: 44)
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel("Details for \(clip.displayTitle)")
             }
-            .buttonStyle(.borderless)
-            .accessibilityLabel("Details for \(clip.displayTitle)")
         }
-        .listRowBackground(AppTheme.card)
-        .swipeActions(edge: .leading, allowsFullSwipe: true) {
-            Button {
-                library.togglePin(clip)
-            } label: {
-                Label(clip.isPinned ? "Unpin" : "Pin", systemImage: clip.isPinned ? "pin.slash" : "pin")
+        .listRowBackground(isSelected ? Color(uiColor: library.settings.accent.uiColor).opacity(0.16) : AppTheme.card)
+        .swipeActions(edge: .leading, allowsFullSwipe: !selecting) {
+            if !selecting {
+                Button {
+                    library.togglePin(clip)
+                } label: {
+                    Label(clip.isPinned ? "Unpin" : "Pin", systemImage: clip.isPinned ? "pin.slash" : "pin")
+                }
+                .tint(AppTheme.copper)
             }
-            .tint(AppTheme.copper)
         }
-        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-            Button(role: .destructive) {
-                delete(clip)
-            } label: {
-                Label("Delete", systemImage: "trash")
+        .swipeActions(edge: .trailing, allowsFullSwipe: !selecting) {
+            if !selecting {
+                Button(role: .destructive) {
+                    delete(clip)
+                } label: {
+                    Label("Delete", systemImage: "trash")
+                }
             }
         }
         .contextMenu {
+            if !selecting {
             Button { library.copy(clip) } label: { Label("Copy", systemImage: "doc.on.doc") }
             Button { library.togglePin(clip) } label: {
                 Label(clip.isPinned ? "Unpin" : "Pin", systemImage: clip.isPinned ? "pin.slash" : "pin")
@@ -221,6 +276,7 @@ struct HistoryView: View {
             }
             Button(role: .destructive) { delete(clip) } label: {
                 Label("Delete", systemImage: "trash")
+            }
             }
         }
     }
@@ -308,9 +364,121 @@ struct HistoryView: View {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 10)
                 .background(.ultraThinMaterial, in: Capsule())
-                .padding(.bottom, 24)
+                .padding(.bottom, selecting ? 128 : 24)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
         }
+    }
+
+    private var visibleIDs: [String] { library.clips.map(\.id) }
+
+    private var allVisibleSelected: Bool {
+        let visible = Set(visibleIDs)
+        return !visible.isEmpty && visible.isSubset(of: selectedIDs)
+    }
+
+    private var selectionTitle: String {
+        switch selectedIDs.count {
+        case 0: return "Select clips"
+        case 1: return "1 selected"
+        default: return "\(selectedIDs.count) selected"
+        }
+    }
+
+    private var selectionBar: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text(selectionTitle)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(AppTheme.ink)
+                Spacer()
+                Button(allVisibleSelected ? "Deselect All" : "Select All") {
+                    if allVisibleSelected {
+                        selectedIDs.removeAll()
+                    } else {
+                        selectedIDs = Set(visibleIDs)
+                    }
+                }
+                .font(.subheadline.weight(.semibold))
+            }
+            HStack(spacing: 10) {
+                batchButton("Delete Selected", mode: .deleteSelected)
+                batchButton("Keep Only Selected", mode: .keepSelected)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .background(.ultraThinMaterial)
+    }
+
+    private var batchDialogTitle: String {
+        let count = pendingBatch.map { deleteCount(for: $0) } ?? 0
+        return count == 1 ? "Delete 1 clip?" : "Delete \(count) clips?"
+    }
+
+    private var batchDialogMessage: String {
+        guard let pendingBatch else { return "" }
+        let hidden = hiddenClipCount
+        switch pendingBatch {
+        case .deleteSelected:
+            let pinned = pinnedSelectedCount
+            var message = pinned > 0 ? "Pinned clips in the selection are removed too." : "Only the selected clips are removed."
+            if hidden > 0 {
+                message += " \(hidden) \(hidden == 1 ? "clip" : "clips") hidden by search or a filter stay."
+            }
+            return message
+        case .keepSelected:
+            let unselectedPinned = library.clips.filter { $0.isPinned && !selectedIDs.contains($0.id) }.count
+            var message = "The selected clips stay."
+            if unselectedPinned > 0 {
+                message += " Unselected pinned clips in this list are removed."
+            }
+            if hidden > 0 {
+                message += " \(hidden) \(hidden == 1 ? "clip" : "clips") hidden by search or a filter stay."
+            }
+            return message
+        }
+    }
+
+    private var hiddenClipCount: Int {
+        let visible = Set(visibleIDs)
+        return library.allClips().filter { !visible.contains($0.id) }.count
+    }
+
+    private var pinnedSelectedCount: Int {
+        library.clips.filter { $0.isPinned && selectedIDs.contains($0.id) }.count
+    }
+
+    private func batchButton(_ title: String, mode: BatchSelection.Mode) -> some View {
+        Button(title) { pendingBatch = mode }
+            .font(.subheadline.weight(.semibold))
+            .frame(maxWidth: .infinity)
+            .buttonStyle(.bordered)
+            .tint(AppTheme.danger)
+            .disabled(deleteCount(for: mode) == 0)
+    }
+
+    private func deleteCount(for mode: BatchSelection.Mode) -> Int {
+        BatchSelection.idsToDelete(visibleIDs: visibleIDs, selectedIDs: selectedIDs, mode: mode).count
+    }
+
+    private func toggleSelection(_ clip: ClipRecord) {
+        if selectedIDs.contains(clip.id) {
+            selectedIDs.remove(clip.id)
+        } else {
+            selectedIDs.insert(clip.id)
+        }
+    }
+
+    private func exitSelection() {
+        selecting = false
+        selectedIDs.removeAll()
+        pendingBatch = nil
+    }
+
+    private func applyBatch(_ mode: BatchSelection.Mode) {
+        let ids = BatchSelection.idsToDelete(visibleIDs: visibleIDs, selectedIDs: selectedIDs, mode: mode)
+        library.delete(ids: ids)
+        exitSelection()
     }
 
     private func delete(_ clip: ClipRecord) {

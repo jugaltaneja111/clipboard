@@ -16,6 +16,45 @@ struct ClipboardSnapshot: Equatable {
     )
 }
 
+enum ClipboardSuppressionPlan {
+    /// The clipboard hash to remember after a delete, or nil when the clipboard is something else.
+    /// A matching change count uses the stored hash and does not need a new pasteboard read.
+    static func hashToSuppress(
+        deletedHashes: Set<String>,
+        lastChangeCount: Int,
+        lastHash: String?,
+        changeCount: Int,
+        currentHash: String?
+    ) -> String? {
+        guard !deletedHashes.isEmpty else { return nil }
+        if lastChangeCount >= 0, changeCount == lastChangeCount {
+            if let lastHash, deletedHashes.contains(lastHash) { return lastHash }
+            return nil
+        }
+        if let currentHash, deletedHashes.contains(currentHash) { return currentHash }
+        return nil
+    }
+}
+
+enum BatchSelection {
+    enum Mode: Equatable {
+        case deleteSelected
+        case keepSelected
+    }
+
+    /// IDs to remove from the clips currently on screen. Hidden search and filter results are not included.
+    static func idsToDelete(visibleIDs: [String], selectedIDs: Set<String>, mode: Mode) -> Set<String> {
+        let visible = Set(visibleIDs)
+        let selected = selectedIDs.intersection(visible)
+        switch mode {
+        case .deleteSelected:
+            return selected
+        case .keepSelected:
+            return visible.subtracting(selected)
+        }
+    }
+}
+
 enum ClipboardGate {
     /// Skip before reading pasteboard contents. `changeCount` is safe to read without a paste prompt.
     static func skipWithoutReading(changeCount: Int, state: ClipboardSnapshot) -> Bool {

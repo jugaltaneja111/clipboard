@@ -100,11 +100,22 @@ final class ClipStore {
     }
 
     func delete(id: String) {
+        _ = delete(ids: [id])
+    }
+
+    /// Deletes these clips and records a tombstone for each content hash. Returns the hashes that were removed.
+    func delete(ids: Set<String>) -> [String] {
         queue.sync {
-            if let hash = singleText("SELECT content_hash FROM clips WHERE id = ?", binds: [.text(id)]) {
-                upsertTombstoneOnQueue(hash: hash, deletedAt: Date())
+            let deletedAt = Date()
+            var hashes: [String] = []
+            for id in ids {
+                guard let hash = singleText("SELECT content_hash FROM clips WHERE id = ?", binds: [.text(id)]) else { continue }
+                hashes.append(hash)
+                removeClipOnQueue(id: id)
+                upsertTombstoneOnQueue(hash: hash, deletedAt: deletedAt)
             }
-            removeClipOnQueue(id: id)
+            if !hashes.isEmpty { pendingDeletedHashes.formUnion(hashes) }
+            return hashes
         }
     }
 

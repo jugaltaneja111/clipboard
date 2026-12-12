@@ -204,6 +204,100 @@ final class ClipStoreTests: XCTestCase {
         XCTAssertEqual(Set(store.syncSnapshots().map(\.text)), ["one", "two", "three"])
     }
 
+    func testDeleteSelectedRemovesOnlyThoseClipsAndKeepsTombstones() {
+        guard case .saved(let one) = store.capture(draft("one")),
+              case .saved = store.capture(draft("two")),
+              case .saved(let three) = store.capture(draft("three")) else {
+            return XCTFail("expected saves")
+        }
+        let stale = store.syncSnapshots()
+        let removed = store.delete(ids: [one.id, three.id])
+        XCTAssertEqual(Set(store.syncSnapshots().map(\.text)), ["two"])
+        XCTAssertEqual(Set(store.deletionLedger().tombstones.map(\.contentHash)), Set(removed))
+        XCTAssertFalse(removed.isEmpty)
+
+        let legacy = ClipStore(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true))
+        _ = legacy.applySyncClips(stale)
+        ClipSync.reconcile(store: store, sources: [
+            HistorySource(clips: legacy.syncSnapshots(), ledger: .empty),
+            HistorySource(clips: stale, ledger: .empty)
+        ])
+        XCTAssertEqual(Set(store.syncSnapshots().map(\.text)), ["two"])
+    }
+
+    func testKeepSelectedDeletesTheUnselectedClips() {
+        guard case .saved(let one) = store.capture(draft("one")),
+              case .saved(let two) = store.capture(draft("two")),
+              case .saved(let three) = store.capture(draft("three")) else {
+            return XCTFail("expected saves")
+        }
+        store.setPinned(id: one.id, pinned: true)
+        let visible = [one.id, two.id, three.id]
+        let toDelete = BatchSelection.idsToDelete(visibleIDs: visible, selectedIDs: [two.id], mode: .keepSelected)
+        XCTAssertEqual(toDelete, Set([one.id, three.id]))
+        let stale = store.syncSnapshots()
+        let removed = store.delete(ids: toDelete)
+        XCTAssertEqual(Set(store.fetch(filter: .all, query: "").map(\.text)), ["two"])
+        XCTAssertEqual(Set(store.deletionLedger().tombstones.map(\.contentHash)), Set(removed))
+
+        ClipSync.reconcile(store: store, sources: [HistorySource(clips: stale, ledger: .empty)])
+        XCTAssertEqual(Set(store.syncSnapshots().map(\.text)), ["two"])
+    }
+
+    func testBatchSelectionIgnoresClipsHiddenByAFilter() {
+        let visible = ["link", "note"]
+        let selected: Set<String> = ["link"]
+        XCTAssertEqual(
+            BatchSelection.idsToDelete(visibleIDs: visible, selectedIDs: selected, mode: .deleteSelected),
+            Set(["link"])
+        )
+        XCTAssertEqual(
+            BatchSelection.idsToDelete(visibleIDs: visible, selectedIDs: selected.union(["hidden"]), mode: .keepSelected),
+            Set(["note"])
+        )
+    }
+
+    func testSuppressionFollowsTheDeletedSelection() {
+        XCTAssertEqual(
+            ClipboardSuppressionPlan.hashToSuppress(
+                deletedHashes: ["gone", "also"],
+                lastChangeCount: 4,
+                lastHash: "gone",
+                changeCount: 4,
+                currentHash: nil
+            ),
+            "gone"
+        )
+        XCTAssertNil(
+            ClipboardSuppressionPlan.hashToSuppress(
+                deletedHashes: ["gone"],
+                lastChangeCount: 4,
+                lastHash: "kept",
+                changeCount: 4,
+                currentHash: "kept"
+            )
+        )
+        XCTAssertEqual(
+            ClipboardSuppressionPlan.hashToSuppress(
+                deletedHashes: ["gone"],
+                lastChangeCount: 4,
+                lastHash: "kept",
+                changeCount: 9,
+                currentHash: "gone"
+            ),
+            "gone"
+        )
+        XCTAssertNil(
+            ClipboardSuppressionPlan.hashToSuppress(
+                deletedHashes: ["gone"],
+                lastChangeCount: 4,
+                lastHash: "kept",
+                changeCount: 9,
+                currentHash: "fresh"
+            )
+        )
+    }
+
     func testTombstonesExpireAfterNinetyDays() {
         var ledger = DeletionLedger(
             tombstones: [DeletionTombstone(contentHash: "old", deletedAt: Date().addingTimeInterval(-91 * 86_400))],

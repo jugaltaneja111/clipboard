@@ -76,15 +76,27 @@ enum PasteboardCapture {
 
     /// Suppresses only when this clip is what the system clipboard currently holds.
     static func suppressIfMatches(hash: String, store: ClipStore) {
+        suppressIfMatches(anyOf: [hash], store: store)
+    }
+
+    /// Suppresses the clipboard when it is one of the deleted clips. Reads contents only if the change count moved.
+    static func suppressIfMatches(anyOf hashes: Set<String>, store: ClipStore) {
+        guard !hashes.isEmpty else { return }
         let change = UIPasteboard.general.changeCount
         let state = ClipboardSync.load(store: store)
-        if state.lastChangeCount == change {
-            if state.lastHash == hash {
-                ClipboardSync.suppress(store: store, changeCount: change, hash: hash)
-            }
-            return
+        let currentHash: String?
+        if state.lastChangeCount >= 0, state.lastChangeCount == change {
+            currentHash = nil
+        } else {
+            currentHash = currentFingerprint()
         }
-        guard currentFingerprint() == hash else { return }
+        guard let hash = ClipboardSuppressionPlan.hashToSuppress(
+            deletedHashes: hashes,
+            lastChangeCount: state.lastChangeCount,
+            lastHash: state.lastHash,
+            changeCount: change,
+            currentHash: currentHash
+        ) else { return }
         ClipboardSync.suppress(store: store, changeCount: change, hash: hash)
     }
 

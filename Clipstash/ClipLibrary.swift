@@ -176,9 +176,23 @@ final class ClipLibrary: ObservableObject {
     }
 
     func delete(_ clip: ClipRecord) {
-        PasteboardCapture.suppressIfMatches(hash: clip.contentHash, store: store)
-        store.delete(id: clip.id)
-        showToast("Deleted")
+        delete(ids: [clip.id], toast: "Deleted")
+    }
+
+    /// Removes the given clips. A full-library wipe uses the same clear marker as Clear All.
+    func delete(ids: Set<String>, toast: String? = nil) {
+        guard !ids.isEmpty else { return }
+        let everyone = Set(allClips().map(\.id))
+        if everyone == ids {
+            PasteboardCapture.suppressCurrent(store: store)
+            store.deleteAll()
+            showToast(toast ?? "History cleared")
+        } else {
+            let hashes = store.delete(ids: ids)
+            PasteboardCapture.suppressIfMatches(anyOf: Set(hashes), store: store)
+            let count = hashes.count
+            showToast(toast ?? (count == 1 ? "Deleted" : "Deleted \(count)"))
+        }
         publish()
     }
 
