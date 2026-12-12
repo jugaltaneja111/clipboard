@@ -124,6 +124,7 @@ struct ClipRecord: Identifiable, Equatable {
     var email: String?
     var address: String?
     var code: String?
+    var titleUpdatedAt: Date? = nil
 
     var hasImage: Bool { imageFilename != nil }
 

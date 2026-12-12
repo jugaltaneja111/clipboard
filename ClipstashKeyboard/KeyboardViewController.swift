@@ -16,6 +16,8 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
     private let tableView = UITableView(frame: .zero, style: .plain)
     private let emptyLabel = UILabel()
     private let accessLabel = UILabel()
+    private let imageToast = UILabel()
+    private var imageToastTimer: Timer?
 
     private var clips: [ClipRecord] = []
     private var query = ""
@@ -37,6 +39,7 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
         buildHeader()
         buildSearch()
         buildTable()
+        buildImageToast()
         layoutChrome()
         updateSearchVisibility()
         applyChrome()
@@ -225,8 +228,37 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
 
             accessLabel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 20),
             accessLabel.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -20),
-            accessLabel.centerYAnchor.constraint(equalTo: tableView.centerYAnchor)
+            accessLabel.centerYAnchor.constraint(equalTo: tableView.centerYAnchor),
+
+            imageToast.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            imageToast.leadingAnchor.constraint(greaterThanOrEqualTo: view.leadingAnchor, constant: 16),
+            imageToast.trailingAnchor.constraint(lessThanOrEqualTo: view.trailingAnchor, constant: -16),
+            imageToast.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -10)
         ])
+    }
+
+    private func buildImageToast() {
+        imageToast.font = .systemFont(ofSize: 13, weight: .semibold)
+        imageToast.textColor = Palette.ink
+        imageToast.textAlignment = .center
+        imageToast.numberOfLines = 2
+        imageToast.backgroundColor = Palette.card
+        imageToast.layer.cornerRadius = 14
+        imageToast.clipsToBounds = true
+        imageToast.isHidden = true
+        imageToast.isUserInteractionEnabled = false
+        imageToast.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(imageToast)
+    }
+
+    private func showImageToast(_ text: String) {
+        imageToast.text = "  \(text)  "
+        imageToast.isHidden = false
+        view.bringSubviewToFront(imageToast)
+        imageToastTimer?.invalidate()
+        imageToastTimer = Timer.scheduledTimer(withTimeInterval: 1.6, repeats: false) { [weak self] _ in
+            self?.imageToast.isHidden = true
+        }
     }
 
     private func updateSearchVisibility() {
@@ -316,9 +348,15 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
         tableView.deselectRow(at: indexPath, animated: true)
         let clip = clips[indexPath.row]
         let wantsImage = clip.category == .image || clip.pasteText == nil
-        if wantsImage, let url = ClipstashLibrary.store.imageURL(for: clip),
-           let data = try? Data(contentsOf: url), let image = UIImage(data: data) {
+        if wantsImage {
+            guard let url = ClipstashLibrary.store.imageURL(for: clip),
+                  let data = try? Data(contentsOf: url),
+                  let image = UIImage(data: data) else {
+                showImageToast("Couldn't copy that image.")
+                return
+            }
             PasteboardCapture.writeImage(image, hash: clip.contentHash, store: ClipstashLibrary.store)
+            showImageToast("Image copied. Tap Paste to insert.")
             return
         }
         if let text = clip.pasteText {

@@ -100,6 +100,11 @@ enum ClipboardSync {
         push(store)
     }
 
+    static func clearSuppression(matching hash: String, store: ClipStore) {
+        guard store.clearSuppression(matching: hash) else { return }
+        push(store)
+    }
+
     static func suppress(store: ClipStore, changeCount: Int, hash: String) {
         store.setSuppressedClipboard(changeCount: changeCount, hash: hash)
         store.setLastPasteboardChangeCount(changeCount)

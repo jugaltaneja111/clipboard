@@ -36,7 +36,7 @@ final class ClipStore {
 
     private let selectColumns = """
     id, created_at, text_content, image_filename, category, user_title, auto_title, \
-    is_pinned, content_hash, source, url, host, phone, email, address, code
+    is_pinned, content_hash, source, url, host, phone, email, address, code, title_updated_at
     """
 
     init(directory: URL) {
@@ -91,11 +91,56 @@ final class ClipStore {
     func rename(id: String, title: String) {
         let cleaned = ClipText.cleanTitle(title)
         queue.sync {
-            if let cleaned {
-                _ = step("UPDATE clips SET user_title = ? WHERE id = ?", binds: [.text(cleaned), .text(id)])
-            } else {
-                _ = step("UPDATE clips SET user_title = NULL WHERE id = ?", binds: [.text(id)])
+            guard let existing = rows("SELECT \(selectColumns) FROM clips WHERE id = ?", binds: [.text(id)]).first else { return }
+            let updatedAt = Date()
+            let search = ClipSearchText.make(
+                userTitle: cleaned,
+                autoTitle: existing.autoTitle,
+                text: existing.text,
+                url: existing.url,
+                host: existing.host,
+                phone: existing.phone,
+                email: existing.email,
+                address: existing.address,
+                code: existing.code,
+                category: existing.category.rawValue
+            )
+            _ = step(
+                "UPDATE clips SET user_title = ?, title_updated_at = ?, search_text = ? WHERE id = ?",
+                binds: [.optionalText(cleaned), .double(updatedAt.timeIntervalSince1970), .text(search), .text(id)]
+            )
+        }
+    }
+
+    /// Rebuilds search text so a title written before search included names becomes findable.
+    func rebuildSearchIndex() {
+        queue.sync { rebuildSearchIndexOnQueue() }
+    }
+
+    func restoreDeleted(_ record: ClipRecord, imageJPEG: Data?) {
+        queue.sync {
+            _ = step("DELETE FROM tombstones WHERE content_hash = ?", binds: [.text(record.contentHash)])
+            pendingDeletedHashes.remove(record.contentHash)
+            if singleText("SELECT id FROM clips WHERE id = ? LIMIT 1", binds: [.text(record.id)]) != nil { return }
+            if let imageJPEG, let name = record.imageFilename {
+                try? imageJPEG.write(to: imagesDirectory.appendingPathComponent(name), options: .atomic)
             }
+            insertClipOnQueue(record, searchText: searchText(for: record))
+        }
+    }
+
+    func clearSuppression(matching hash: String) -> Bool {
+        queue.sync {
+            guard metaOnQueue("suppressedHash") == hash else { return false }
+            _ = step("DELETE FROM meta WHERE key = ? OR key = ?", binds: [.text("suppressedChangeCount"), .text("suppressedHash")])
+            return true
+        }
+    }
+
+    /// Writes a custom title without updating search. Used to simulate clips renamed before search included titles.
+    func setUserTitleBypassingSearch(id: String, title: String) {
+        queue.sync {
+            _ = step("UPDATE clips SET user_title = ? WHERE id = ?", binds: [.text(title), .text(id)])
         }
     }
 
@@ -165,7 +210,8 @@ final class ClipStore {
                     phone: record.phone,
                     email: record.email,
                     address: record.address,
-                    code: record.code
+                    code: record.code,
+                    titleUpdatedAt: record.titleUpdatedAt
                 )
             }
         }
@@ -181,6 +227,7 @@ final class ClipStore {
                     if clip.isPinned {
                         _ = step("UPDATE clips SET is_pinned = 1 WHERE id = ?", binds: [.text(id)])
                     }
+                    applyRenamedTitleOnQueue(id: id, clip: clip)
                     continue
                 }
                 let category = ClipCategory(rawValue: clip.category) ?? .text
@@ -191,8 +238,8 @@ final class ClipStore {
                     """
                     INSERT INTO clips (
                         id, created_at, text_content, image_filename, category, user_title, auto_title,
-                        is_pinned, content_hash, source, url, host, phone, email, address, code, search_text
-                    ) VALUES (?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        is_pinned, content_hash, source, url, host, phone, email, address, code, search_text, title_updated_at
+                    ) VALUES (?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     binds: [
                         .text(id),
@@ -210,7 +257,8 @@ final class ClipStore {
                         .optionalText(clip.email),
                         .optionalText(clip.address),
                         .optionalText(clip.code),
-                        .text(clip.text.lowercased())
+                        .text(searchText(for: clip)),
+                        .optionalDouble(clip.titleUpdatedAt?.timeIntervalSince1970)
                     ]
                 )
                 if inserted { added += 1 }
@@ -506,6 +554,115 @@ final class ClipStore {
             )
             """
         )
+        if !columnExists("title_updated_at") {
+            try exec("ALTER TABLE clips ADD COLUMN title_updated_at REAL")
+        }
+        if metaOnQueue("searchTitleBackfill") != "1" {
+            rebuildSearchIndexOnQueue()
+            setMetaOnQueue("searchTitleBackfill", "1")
+        }
+    }
+
+    private func columnExists(_ name: String) -> Bool {
+        var statement: OpaquePointer?
+        guard sqlite3_prepare_v2(db, "PRAGMA table_info(clips)", -1, &statement, nil) == SQLITE_OK else { return false }
+        defer { sqlite3_finalize(statement) }
+        while sqlite3_step(statement) == SQLITE_ROW {
+            if columnText(statement, 1) == name { return true }
+        }
+        return false
+    }
+
+    private func applyRenamedTitleOnQueue(id: String, clip: SyncClip) {
+        guard let updatedAt = clip.titleUpdatedAt else { return }
+        let local = titleUpdatedAtOnQueue(id: id) ?? .distantPast
+        guard updatedAt > local else { return }
+        let search = searchText(for: clip)
+        _ = step(
+            "UPDATE clips SET user_title = ?, title_updated_at = ?, search_text = ? WHERE id = ?",
+            binds: [.optionalText(clip.userTitle), .double(updatedAt.timeIntervalSince1970), .text(search), .text(id)]
+        )
+    }
+
+    private func titleUpdatedAtOnQueue(id: String) -> Date? {
+        var statement: OpaquePointer?
+        let sql = "SELECT title_updated_at FROM clips WHERE id = ?"
+        guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK else { return nil }
+        defer { sqlite3_finalize(statement) }
+        bind([.text(id)], to: statement)
+        guard sqlite3_step(statement) == SQLITE_ROW else { return nil }
+        return columnDate(statement, 0)
+    }
+
+    private func rebuildSearchIndexOnQueue() {
+        let records = fetchOnQueue(filter: .all, query: "", limit: nil, unpinnedOnly: false)
+        for record in records {
+            _ = step(
+                "UPDATE clips SET search_text = ? WHERE id = ?",
+                binds: [.text(searchText(for: record)), .text(record.id)]
+            )
+        }
+    }
+
+    private func searchText(for record: ClipRecord) -> String {
+        ClipSearchText.make(
+            userTitle: record.userTitle,
+            autoTitle: record.autoTitle,
+            text: record.text,
+            url: record.url,
+            host: record.host,
+            phone: record.phone,
+            email: record.email,
+            address: record.address,
+            code: record.code,
+            category: record.category.rawValue
+        )
+    }
+
+    private func searchText(for clip: SyncClip) -> String {
+        ClipSearchText.make(
+            userTitle: clip.userTitle,
+            autoTitle: clip.autoTitle,
+            text: clip.text,
+            url: clip.url,
+            host: clip.host,
+            phone: clip.phone,
+            email: clip.email,
+            address: clip.address,
+            code: clip.code,
+            category: clip.category
+        )
+    }
+
+    private func insertClipOnQueue(_ record: ClipRecord, searchText: String) {
+        _ = step(
+            """
+            INSERT INTO clips (
+                id, created_at, text_content, image_filename, category, user_title, auto_title,
+                is_pinned, content_hash, source, url, host, phone, email, address, code, search_text, title_updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            binds: [
+                .text(record.id),
+                .double(record.createdAt.timeIntervalSince1970),
+                .optionalText(record.text),
+                .optionalText(record.imageFilename),
+                .text(record.category.rawValue),
+                .optionalText(record.userTitle),
+                .text(record.autoTitle),
+                .int(record.isPinned ? 1 : 0),
+                .text(record.contentHash),
+                .text(record.source.rawValue),
+                .optionalText(record.url),
+                .optionalText(record.host),
+                .optionalText(record.phone),
+                .optionalText(record.email),
+                .optionalText(record.address),
+                .optionalText(record.code),
+                .text(searchText),
+                .optionalDouble(record.titleUpdatedAt?.timeIntervalSince1970)
+            ]
+        )
     }
 
     private func metaOnQueue(_ key: String) -> String? {
@@ -607,7 +764,8 @@ final class ClipStore {
         phone: String?,
         email: String?,
         address: String?,
-        code: String?
+        code: String?,
+        titleUpdatedAt: Date? = nil
     ) -> ClipRecord {
         ClipRecord(
             id: id,
@@ -625,7 +783,8 @@ final class ClipStore {
             phone: phone,
             email: email,
             address: address,
-            code: code
+            code: code,
+            titleUpdatedAt: titleUpdatedAt
         )
     }
 
@@ -634,6 +793,7 @@ final class ClipStore {
         case optionalText(String?)
         case int(Int)
         case double(Double)
+        case optionalDouble(Double?)
     }
 
     private func exec(_ sql: String) throws {
@@ -704,7 +864,8 @@ final class ClipStore {
                 phone: columnText(statement, 12),
                 email: columnText(statement, 13),
                 address: columnText(statement, 14),
-                code: columnText(statement, 15)
+                code: columnText(statement, 15),
+                titleUpdatedAt: columnDate(statement, 16)
             ))
         }
         return records
@@ -724,8 +885,17 @@ final class ClipStore {
                 sqlite3_bind_int(statement, index, Int32(number))
             case .double(let number):
                 sqlite3_bind_double(statement, index, number)
+            case .optionalDouble(.some(let number)):
+                sqlite3_bind_double(statement, index, number)
+            case .optionalDouble(.none):
+                sqlite3_bind_null(statement, index)
             }
         }
+    }
+
+    private func columnDate(_ statement: OpaquePointer?, _ index: Int32) -> Date? {
+        guard sqlite3_column_type(statement, index) != SQLITE_NULL else { return nil }
+        return Date(timeIntervalSince1970: sqlite3_column_double(statement, index))
     }
 
     private func columnText(_ statement: OpaquePointer?, _ index: Int32) -> String? {

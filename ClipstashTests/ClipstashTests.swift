@@ -332,6 +332,109 @@ final class ClipStoreTests: XCTestCase {
         XCTAssertNil(RowLocator.index(at: 0, spans: []))
     }
 
+    func testRenamedClipStaysSearchableThroughUpdateClearAndBackfill() {
+        guard case .saved(let clip) = store.capture(draft("hello from the clipboard")) else {
+            return XCTFail("expected save")
+        }
+        store.rename(id: clip.id, title: "secret label")
+        XCTAssertEqual(store.fetch(filter: .all, query: "secret").map(\.id), [clip.id])
+        store.rename(id: clip.id, title: "other name")
+        XCTAssertTrue(store.fetch(filter: .all, query: "secret").isEmpty)
+        XCTAssertEqual(store.fetch(filter: .all, query: "other").map(\.id), [clip.id])
+        store.rename(id: clip.id, title: " ")
+        XCTAssertTrue(store.fetch(filter: .all, query: "other").isEmpty)
+        XCTAssertEqual(store.fetch(filter: .all, query: "hello").map(\.id), [clip.id])
+
+        store.setUserTitleBypassingSearch(id: clip.id, title: "hidden name")
+        XCTAssertTrue(store.fetch(filter: .all, query: "hidden").isEmpty)
+        store.rebuildSearchIndex()
+        XCTAssertEqual(store.fetch(filter: .all, query: "hidden").map(\.id), [clip.id])
+    }
+
+    func testRenamePropagatesAndIsNotRevertedByAStaleCopy() {
+        let created = Date(timeIntervalSince1970: 10)
+        var first = SyncClip(
+            id: "a", createdAt: created, text: "body text", category: "text", autoTitle: "body text",
+            userTitle: "first", isPinned: false, contentHash: "h", source: "app", url: nil, host: nil,
+            phone: nil, email: nil, address: nil, code: nil, titleUpdatedAt: Date(timeIntervalSince1970: 20)
+        )
+        var second = first
+        second.userTitle = "second"
+        second.titleUpdatedAt = Date(timeIntervalSince1970: 30)
+        let renamed = HistoryMerge.union(local: [second], remote: [first])
+        XCTAssertEqual(renamed.first?.userTitle, "second")
+        var cleared = second
+        cleared.userTitle = nil
+        cleared.titleUpdatedAt = Date(timeIntervalSince1970: 40)
+        let wiped = HistoryMerge.union(local: [cleared], remote: [second])
+        XCTAssertNil(wiped.first?.userTitle)
+        XCTAssertEqual(wiped.first?.titleUpdatedAt, cleared.titleUpdatedAt)
+
+        guard case .saved(let clip) = store.capture(draft("body text")) else { return XCTFail("expected save") }
+        store.rename(id: clip.id, title: "first")
+        var remote = store.syncSnapshots()[0]
+        remote.userTitle = "second name"
+        remote.titleUpdatedAt = Date().addingTimeInterval(5)
+        _ = store.applySyncClips([remote])
+        XCTAssertEqual(store.fetch(filter: .all, query: "").first?.userTitle, "second name")
+        XCTAssertEqual(store.fetch(filter: .all, query: "second").count, 1)
+        remote.userTitle = nil
+        remote.titleUpdatedAt = Date().addingTimeInterval(15)
+        _ = store.applySyncClips([remote])
+        XCTAssertNil(store.fetch(filter: .all, query: "").first?.userTitle)
+        XCTAssertTrue(store.fetch(filter: .all, query: "second").isEmpty)
+        XCTAssertEqual(store.fetch(filter: .all, query: "body").count, 1)
+    }
+
+    func testSingleDeleteUndoRestoresMetadataAndClearsTheTombstone() {
+        guard case .saved(let clip) = store.capture(draft("keep me")) else { return XCTFail("expected save") }
+        store.setPinned(id: clip.id, pinned: true)
+        store.rename(id: clip.id, title: "named")
+        let record = store.fetch(filter: .all, query: "").first!
+        let image = store.capture(ClipDraft(text: nil, imageJPEG: Data("img-bytes".utf8), suggestedTitle: nil, source: .app))
+        store.delete(ids: [record.id])
+        XCTAssertEqual(store.deletionLedger().tombstones.map(\.contentHash), [record.contentHash])
+        store.setSuppressedClipboard(changeCount: 8, hash: record.contentHash)
+        store.restoreDeleted(record, imageJPEG: nil)
+        XCTAssertTrue(store.clearSuppression(matching: record.contentHash))
+        XCTAssertNil(store.clipboardSnapshot().suppressedHash)
+        XCTAssertTrue(store.deletionLedger().tombstones.isEmpty)
+        let restored = store.fetch(filter: .all, query: "named").first
+        XCTAssertEqual(restored?.id, record.id)
+        XCTAssertEqual(restored?.userTitle, "named")
+        XCTAssertEqual(restored?.isPinned, true)
+        XCTAssertEqual(restored?.text, "keep me")
+        guard case .saved(let picture) = image, let url = store.imageURL(for: picture) else {
+            return XCTFail("expected the picture to stay saved")
+        }
+        let bytes = (try? Data(contentsOf: url)) ?? Data()
+        store.delete(ids: [picture.id])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
+        store.restoreDeleted(picture, imageJPEG: bytes)
+        XCTAssertEqual(try? Data(contentsOf: url), Data("img-bytes".utf8))
+        XCTAssertTrue(store.deletionLedger().tombstones.isEmpty)
+    }
+
+    func testFilteredEmptyStates() {
+        let emptyLibrary = HistoryEmptyState.resolve(storedCount: 0, visibleCount: 0, filter: .image, query: "")
+        XCTAssertEqual(emptyLibrary, .firstUse)
+        XCTAssertTrue(emptyLibrary.showsGuide)
+        XCTAssertEqual(emptyLibrary.title, "Nothing stashed yet")
+
+        let images = HistoryEmptyState.resolve(storedCount: 4, visibleCount: 0, filter: .image, query: "")
+        XCTAssertEqual(images.title, "No images")
+        XCTAssertEqual(images.clearActionTitle, "Clear Filter")
+        XCTAssertFalse(images.showsGuide)
+
+        let pinned = HistoryEmptyState.resolve(storedCount: 2, visibleCount: 0, filter: .pinned, query: "  ")
+        XCTAssertEqual(pinned.title, "No pinned clips")
+
+        let search = HistoryEmptyState.resolve(storedCount: 3, visibleCount: 0, filter: .link, query: "otter")
+        XCTAssertEqual(search.title, "No results for \"otter\"")
+        XCTAssertEqual(search.clearActionTitle, "Clear Search")
+        XCTAssertEqual(HistoryEmptyState.resolve(storedCount: 3, visibleCount: 1, filter: .all, query: ""), .hidden)
+    }
+
     func testTombstonesExpireAfterNinetyDays() {
         var ledger = DeletionLedger(
             tombstones: [DeletionTombstone(contentHash: "old", deletedAt: Date().addingTimeInterval(-91 * 86_400))],

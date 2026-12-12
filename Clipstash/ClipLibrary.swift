@@ -7,6 +7,7 @@ final class ClipLibrary: ObservableObject {
     @Published var query = ""
     @Published var filter: ClipFilter = .all
     @Published var toast: String?
+    @Published private(set) var canUndo = false
     @Published private(set) var didOnboard: Bool
     @Published private(set) var settings: AppSettings
     @Published private(set) var syncMethod: SyncMethod = .local
@@ -15,6 +16,7 @@ final class ClipLibrary: ObservableObject {
     let storageMode: ResolvedStore.Mode
     let sharedFolderID: String?
     private var toastToken = 0
+    private var undoAction: (() -> Void)?
 
     init(
         store: ClipStore = ClipstashLibrary.store,
@@ -172,11 +174,22 @@ final class ClipLibrary: ObservableObject {
 
     func rename(_ clip: ClipRecord, to title: String) {
         store.rename(id: clip.id, title: title)
-        reload()
+        publish()
     }
 
     func delete(_ clip: ClipRecord) {
-        delete(ids: [clip.id], toast: "Deleted")
+        let image = store.imageURL(for: clip).flatMap { try? Data(contentsOf: $0) }
+        let record = clip
+        _ = store.delete(ids: [clip.id])
+        PasteboardCapture.suppressIfMatches(anyOf: [clip.contentHash], store: store)
+        showToast("Deleted") { [weak self] in
+            guard let self else { return }
+            self.store.restoreDeleted(record, imageJPEG: image)
+            ClipboardSync.clearSuppression(matching: record.contentHash, store: self.store)
+            self.publish()
+            self.showToast("Restored")
+        }
+        publish()
     }
 
     /// Removes the given clips. A full-library wipe uses the same clear marker as Clear All.
@@ -217,7 +230,9 @@ final class ClipLibrary: ObservableObject {
         captureFromForeground(force: true)
     }
 
-    func showToast(_ message: String) {
+    func showToast(_ message: String, undo: (() -> Void)? = nil) {
+        undoAction = undo
+        canUndo = undo != nil
         toast = message
         toastToken += 1
         let token = toastToken
@@ -225,7 +240,17 @@ final class ClipLibrary: ObservableObject {
             try? await Task.sleep(nanoseconds: 1_600_000_000)
             if self.toastToken == token {
                 self.toast = nil
+                self.undoAction = nil
+                self.canUndo = false
             }
         }
+    }
+
+    func performUndo() {
+        let action = undoAction
+        undoAction = nil
+        canUndo = false
+        toast = nil
+        action?()
     }
 }

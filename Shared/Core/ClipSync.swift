@@ -45,6 +45,7 @@ struct SyncClip: Codable, Equatable {
     var email: String?
     var address: String?
     var code: String?
+    var titleUpdatedAt: Date? = nil
 }
 
 struct DeletionTombstone: Codable, Equatable {
@@ -111,16 +112,14 @@ enum HistoryMerge {
         var byHash: [String: SyncClip] = [:]
         for clip in local + remote where !ledger.rejects(createdAt: clip.createdAt, contentHash: clip.contentHash) {
             if var existing = byHash[clip.contentHash] {
+                let pinned = existing.isPinned || clip.isPinned
+                let title = mergedTitle(primary: existing, secondary: clip)
                 if clip.createdAt > existing.createdAt {
-                    let pinned = existing.isPinned || clip.isPinned
-                    let title = clip.userTitle ?? existing.userTitle
                     existing = clip
-                    existing.isPinned = pinned
-                    existing.userTitle = title
-                } else {
-                    existing.isPinned = existing.isPinned || clip.isPinned
-                    if existing.userTitle == nil { existing.userTitle = clip.userTitle }
                 }
+                existing.isPinned = pinned
+                existing.userTitle = title.title
+                existing.titleUpdatedAt = title.updatedAt
                 byHash[clip.contentHash] = existing
             } else {
                 byHash[clip.contentHash] = clip
@@ -129,6 +128,24 @@ enum HistoryMerge {
         let pinned = byHash.values.filter(\.isPinned).sorted { $0.createdAt > $1.createdAt }
         let recent = byHash.values.filter { !$0.isPinned }.sorted { $0.createdAt > $1.createdAt }
         return Array((pinned + recent).prefix(max(limit, 0)))
+    }
+
+    /// The later rename wins, including a rename that cleared the title.
+    static func mergedTitle(primary: SyncClip, secondary: SyncClip) -> (title: String?, updatedAt: Date?) {
+        switch (primary.titleUpdatedAt, secondary.titleUpdatedAt) {
+        case let (primaryDate?, secondaryDate?) where secondaryDate > primaryDate:
+            return (secondary.userTitle, secondaryDate)
+        case let (primaryDate?, secondaryDate?) where primaryDate > secondaryDate:
+            return (primary.userTitle, primaryDate)
+        case let (primaryDate?, secondaryDate?):
+            return (primary.userTitle ?? secondary.userTitle, max(primaryDate, secondaryDate))
+        case let (nil, secondaryDate?):
+            return (secondary.userTitle, secondaryDate)
+        case let (primaryDate?, nil):
+            return (primary.userTitle, primaryDate)
+        case (nil, nil):
+            return (primary.userTitle ?? secondary.userTitle, nil)
+        }
     }
 }
 

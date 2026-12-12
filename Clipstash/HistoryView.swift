@@ -400,26 +400,47 @@ struct HistoryView: View {
         }
     }
 
+    private var emptyPresentation: HistoryEmptyState {
+        HistoryEmptyState.resolve(
+            storedCount: library.count,
+            visibleCount: library.clips.count,
+            filter: library.filter,
+            query: library.query
+        )
+    }
+
     private var emptyState: some View {
-        VStack(spacing: 14) {
+        let state = emptyPresentation
+        return VStack(spacing: 14) {
             Spacer()
-            Image(systemName: library.query.isEmpty ? "tray" : "magnifyingglass")
+            Image(systemName: state.showsGuide ? "tray" : "magnifyingglass")
                 .font(.system(size: 42, weight: .regular))
                 .foregroundStyle(AppTheme.forest)
-            Text(library.query.isEmpty ? "Nothing stashed yet" : "No clips match")
+            Text(state.title)
                 .font(.title3.weight(.semibold))
                 .foregroundStyle(AppTheme.ink)
-            Text(library.query.isEmpty
+                .multilineTextAlignment(.center)
+            Text(state.showsGuide
                  ? "Copy something, then come back to Clipstash. You can also save from the keyboard, the share sheet, or the Save Clipboard shortcut."
-                 : "Try another word, or switch the filter back to All.")
+                 : "Clips outside this view are still saved.")
                 .font(.body)
                 .foregroundStyle(AppTheme.muted)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 32)
-            if library.query.isEmpty {
+            if state.showsGuide {
                 Button("How saving works") { guidePresented = true }
                     .buttonStyle(.borderedProminent)
                     .padding(.top, 4)
+            } else if let title = state.clearActionTitle {
+                Button(title) {
+                    if case .noResults = state {
+                        library.query = ""
+                    } else {
+                        library.filter = .all
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+                .padding(.top, 4)
             }
             Spacer()
         }
@@ -448,14 +469,21 @@ struct HistoryView: View {
     @ViewBuilder
     private var toast: some View {
         if let toast = library.toast {
-            Text(toast)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(AppTheme.ink)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 10)
-                .background(.ultraThinMaterial, in: Capsule())
-                .padding(.bottom, selecting ? 128 : 24)
-                .transition(.move(edge: .bottom).combined(with: .opacity))
+            HStack(spacing: 12) {
+                Text(toast)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(AppTheme.ink)
+                if library.canUndo {
+                    Button("Undo") { library.performUndo() }
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(Color(uiColor: library.settings.accent.uiColor))
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .background(.ultraThinMaterial, in: Capsule())
+            .padding(.bottom, selecting ? 128 : 24)
+            .transition(.move(edge: .bottom).combined(with: .opacity))
         }
     }
 
