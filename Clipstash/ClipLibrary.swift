@@ -153,7 +153,7 @@ final class ClipLibrary: ObservableObject {
         if settings.haptics {
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
         }
-        showToast(clip.category == .image && clip.pasteText == nil ? "Image copied" : "Copied")
+        showToast(CopyToast.message(for: clip.displayTitle))
     }
 
     func copyText(_ text: String) {
@@ -163,7 +163,7 @@ final class ClipLibrary: ObservableObject {
             changeCount: UIPasteboard.general.changeCount,
             hash: ContentHash.fingerprint(text: text, image: nil)
         )
-        showToast("Copied")
+        showToast(CopyToast.message(for: text))
     }
 
     func togglePin(_ clip: ClipRecord) {
@@ -229,7 +229,7 @@ final class ClipLibrary: ObservableObject {
             images: store.imageFiles(),
             snippets: store.snippets(),
             settings: settings,
-            appVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.1.0"
+            appVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.1.1"
         )
     }
 

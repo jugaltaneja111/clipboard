@@ -2,6 +2,7 @@ import SwiftUI
 
 struct OnboardingView: View {
     var onFinish: () -> Void
+    @EnvironmentObject private var library: ClipLibrary
     @State private var page = 0
 
     var body: some View {
@@ -40,6 +41,7 @@ struct OnboardingView: View {
                 Color.clear.frame(height: 16)
             }
         }
+        .readableColumn()
         .background(AppTheme.background)
     }
 
@@ -48,7 +50,7 @@ struct OnboardingView: View {
             Spacer()
             Image(systemName: "tray.full")
                 .font(.system(size: 52))
-                .foregroundStyle(AppTheme.forest)
+                .foregroundStyle(Color(uiColor: library.settings.accent.uiColor))
             Text("Your clipboard, kept on this iPhone.")
                 .font(.system(.largeTitle, design: .rounded).weight(.bold))
                 .foregroundStyle(AppTheme.ink)
@@ -112,11 +114,7 @@ struct OnboardingView: View {
             }
             ForEach(Array(steps.enumerated()), id: \.offset) { index, step in
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Text("\(index + 1)")
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(AppTheme.background)
-                        .frame(width: 22, height: 22)
-                        .background(AppTheme.forest, in: Circle())
+                    StepNumber(number: index + 1, accent: library.settings.accent)
                     Text(step)
                         .foregroundStyle(AppTheme.ink)
                         .frame(maxWidth: .infinity, alignment: .leading)

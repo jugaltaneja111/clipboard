@@ -16,25 +16,31 @@ enum AppTheme {
     }
 }
 
-enum ClipTime {
-    private static let relative: RelativeDateTimeFormatter = {
-        let formatter = RelativeDateTimeFormatter()
-        formatter.unitsStyle = .abbreviated
-        return formatter
-    }()
-
-    private static let full: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.dateStyle = .medium
-        formatter.timeStyle = .short
-        return formatter
-    }()
-
-    static func short(_ date: Date) -> String {
-        relative.localizedString(for: date, relativeTo: Date())
+extension AccentChoice {
+    func filledForeground(colorScheme: ColorScheme) -> Color {
+        let rgb = AccentInk.foreground(on: rgb(isDark: colorScheme == .dark))
+        return Color(red: rgb.0, green: rgb.1, blue: rgb.2)
     }
+}
 
-    static func long(_ date: Date) -> String {
-        full.string(from: date)
+extension View {
+    /// Centers content on iPad without stretching it edge to edge.
+    func readableColumn() -> some View {
+        frame(maxWidth: 720)
+            .frame(maxWidth: .infinity)
+    }
+}
+
+struct StepNumber: View {
+    var number: Int
+    var accent: AccentChoice
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        Text("\(number)")
+            .font(.caption.weight(.bold))
+            .foregroundStyle(accent.filledForeground(colorScheme: colorScheme))
+            .frame(width: 22, height: 22)
+            .background(Color(uiColor: accent.uiColor), in: Circle())
     }
 }

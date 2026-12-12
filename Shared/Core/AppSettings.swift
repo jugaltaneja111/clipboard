@@ -55,6 +55,39 @@ enum AccentChoice: String, Codable, CaseIterable, Identifiable {
         case .gold: return (0.902, 0.761, 0.478)
         }
     }
+
+    func rgb(isDark: Bool) -> (Double, Double, Double) {
+        isDark ? darkRGB : lightRGB
+    }
+}
+
+enum AccentInk {
+    /// Cream used on a dark filled accent.
+    static let lightText: (Double, Double, Double) = (0.996, 0.988, 0.973)
+    /// Near-black used on a light filled accent.
+    static let darkText: (Double, Double, Double) = (0.110, 0.098, 0.082)
+
+    static func relativeLuminance(_ rgb: (Double, Double, Double)) -> Double {
+        func channel(_ value: Double) -> Double {
+            value <= 0.03928 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * channel(rgb.0) + 0.7152 * channel(rgb.1) + 0.0722 * channel(rgb.2)
+    }
+
+    static func contrastRatio(_ first: (Double, Double, Double), _ second: (Double, Double, Double)) -> Double {
+        let lighter = max(relativeLuminance(first), relativeLuminance(second))
+        let darker = min(relativeLuminance(first), relativeLuminance(second))
+        return (lighter + 0.05) / (darker + 0.05)
+    }
+
+    /// Picks cream text when it contrasts at least as well as near-black text.
+    static func prefersLightText(on rgb: (Double, Double, Double)) -> Bool {
+        contrastRatio(rgb, lightText) >= contrastRatio(rgb, darkText)
+    }
+
+    static func foreground(on rgb: (Double, Double, Double)) -> (Double, Double, Double) {
+        prefersLightText(on: rgb) ? lightText : darkText
+    }
 }
 
 enum AutoDeleteChoice: String, Codable, CaseIterable, Identifiable {

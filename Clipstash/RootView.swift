@@ -27,7 +27,11 @@ struct RootView: View {
         .tint(Color(uiColor: library.settings.accent.uiColor))
         .preferredColorScheme(library.settings.theme.colorScheme)
         .onAppear {
+            ClipstashNavigation.apply(tint: library.settings.accent.uiColor)
             ClipstashShortcuts.updateAppShortcutParameters()
+        }
+        .onChange(of: library.settings.accent) { _, accent in
+            ClipstashNavigation.apply(tint: accent.uiColor)
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {

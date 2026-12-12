@@ -3,6 +3,7 @@ import UIKit
 
 struct HistoryView: View {
     @EnvironmentObject private var library: ClipLibrary
+    @Environment(\.colorScheme) private var colorScheme
     @State private var guidePresented = false
     @State private var detail: ClipRecord?
     @State private var clipToRename: ClipRecord?
@@ -43,8 +44,9 @@ struct HistoryView: View {
                 }
                 content
             }
+            .readableColumn()
             .background(AppTheme.background)
-            .navigationTitle("Clipstash")
+            .navigationTitle(selecting ? selectionTitle : "Clipstash")
             .navigationBarTitleDisplayMode(.inline)
             .searchable(text: $library.query, prompt: "Search clips")
             .toolbar {
@@ -55,12 +57,6 @@ struct HistoryView: View {
                         Button("Select") { selecting = true }
                             .disabled(library.clips.isEmpty)
                     }
-                }
-                ToolbarItem(placement: .principal) {
-                    Text(selecting ? selectionTitle : "Clipstash")
-                        .font(.headline)
-                        .foregroundStyle(AppTheme.ink)
-                        .accessibilityAddTraits(.isHeader)
                 }
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     if selecting {
@@ -293,7 +289,7 @@ struct HistoryView: View {
                         .foregroundStyle(AppTheme.muted)
                 }
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PressableRowStyle())
             .accessibilityLabel(accessibilityText(clip))
             .accessibilityHint(selecting ? "Selects this clip" : "Copies this clip")
             .accessibilityAddTraits(isSelected ? .isSelected : [])
@@ -305,7 +301,8 @@ struct HistoryView: View {
                     Image(systemName: "info.circle")
                         .font(.body)
                         .foregroundStyle(AppTheme.muted)
-                        .frame(width: 32, height: 44)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.borderless)
                 .accessibilityLabel("Details for \(clip.displayTitle)")
@@ -376,21 +373,28 @@ struct HistoryView: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 ForEach(primaryFilters) { filter in
-                    filterChip(filter.label, selected: library.filter == filter) {
+                    Button {
                         library.filter = filter
+                    } label: {
+                        chipLabel(filter.label, selected: library.filter == filter)
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(library.filter == filter ? .isSelected : [])
                 }
                 Menu {
                     ForEach(moreFilters) { filter in
                         Button(filter.label) { library.filter = filter }
                     }
                 } label: {
-                    filterChip(moreFilterActive ? library.filter.label : "More", selected: moreFilterActive) {}
+                    chipLabel(moreFilterActive ? library.filter.label : "More", selected: moreFilterActive, chevron: true)
                 }
+                .accessibilityLabel(moreFilterActive ? "\(library.filter.label). More filters" : "More filters")
                 if moreFilterActive {
                     Button("Reset") { library.filter = .all }
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(AppTheme.copper)
+                        .padding(.horizontal, 4)
+                        .frame(minHeight: 44)
                 }
             }
             .padding(.horizontal, 16)
@@ -398,22 +402,27 @@ struct HistoryView: View {
         }
     }
 
-    private func filterChip(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+    private func chipLabel(_ title: String, selected: Bool, chevron: Bool = false) -> some View {
+        HStack(spacing: 4) {
             Text(title)
-                .font(.subheadline.weight(.semibold))
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .foregroundStyle(selected ? AppTheme.background : AppTheme.ink)
-                .background(selected ? Color(uiColor: library.settings.accent.uiColor) : AppTheme.card, in: Capsule())
-                .overlay {
-                    if !selected {
-                        Capsule().stroke(AppTheme.line, lineWidth: 1)
-                    }
-                }
+            if chevron {
+                Image(systemName: "chevron.down")
+                    .font(.caption2.weight(.bold))
+                    .accessibilityHidden(true)
+            }
         }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(selected ? .isSelected : [])
+        .font(.subheadline.weight(.semibold))
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .foregroundStyle(selected ? library.settings.accent.filledForeground(colorScheme: colorScheme) : AppTheme.ink)
+        .background(selected ? Color(uiColor: library.settings.accent.uiColor) : AppTheme.card, in: Capsule())
+        .overlay {
+            if !selected {
+                Capsule().stroke(AppTheme.line, lineWidth: 1)
+            }
+        }
+        .frame(minHeight: 44)
+        .contentShape(Capsule())
     }
 
     private var queueBanner: some View {
@@ -437,10 +446,13 @@ struct HistoryView: View {
                 Button("End Queue") { library.endQueue() }
             }
             .font(.subheadline.weight(.semibold))
+            .foregroundStyle(Color(uiColor: library.settings.accent.uiColor))
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(AppTheme.card)
+        .surfaceCard()
+        .padding(.horizontal, 16)
+        .padding(.top, 8)
     }
 
     private var emptyPresentation: HistoryEmptyState {
@@ -500,11 +512,7 @@ struct HistoryView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(12)
-        .background(AppTheme.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .stroke(AppTheme.line, lineWidth: 1)
-        }
+        .surfaceCard()
         .padding(.horizontal, 16)
         .padding(.top, 8)
     }
@@ -523,8 +531,9 @@ struct HistoryView: View {
                 }
             }
             .padding(.horizontal, 16)
-            .padding(.vertical, 10)
-            .background(.ultraThinMaterial, in: Capsule())
+            .padding(.vertical, 12)
+            .surfaceCard()
+            .padding(.horizontal, 16)
             .padding(.bottom, selecting ? 128 : 24)
             .transition(.move(edge: .bottom).combined(with: .opacity))
         }
@@ -570,11 +579,16 @@ struct HistoryView: View {
                 exitSelection()
             }
             .font(.subheadline.weight(.semibold))
+            .frame(maxWidth: .infinity)
+            .buttonStyle(.borderedProminent)
+            .tint(Color(uiColor: library.settings.accent.uiColor))
             .disabled(selectedIDs.isEmpty)
         }
+        .padding(12)
+        .surfaceCard()
         .padding(.horizontal, 16)
-        .padding(.vertical, 12)
-        .background(.ultraThinMaterial)
+        .padding(.vertical, 8)
+        .background(AppTheme.background)
     }
 
     private var batchDialogTitle: String {
@@ -826,5 +840,23 @@ private struct Thumbnail: View {
             let loaded = ThumbnailCache.image(at: url, maxPixel: 120)
             image = loaded
         }
+    }
+}
+
+private struct PressableRowStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .opacity(configuration.isPressed ? 0.55 : 1)
+            .background(configuration.isPressed ? AppTheme.line.opacity(0.45) : Color.clear)
+    }
+}
+
+private extension View {
+    func surfaceCard() -> some View {
+        background(AppTheme.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .stroke(AppTheme.line, lineWidth: 1)
+            }
     }
 }

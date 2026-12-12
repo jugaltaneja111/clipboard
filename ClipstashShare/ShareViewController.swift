@@ -4,16 +4,19 @@ import UniformTypeIdentifiers
 @objc(ShareViewController)
 final class ShareViewController: UIViewController {
     private let symbolView = UIImageView()
+    private let spinner = UIActivityIndicatorView(style: .large)
     private let titleLabel = UILabel()
     private let detailLabel = UILabel()
     private let doneButton = UIButton(type: .system)
+    private var accent = AccentChoice.forest.uiColor
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        accent = SharedAccent.color()
         view.backgroundColor = Palette.background
         preferredContentSize = CGSize(width: 320, height: 260)
         buildLayout()
-        show(symbol: "hourglass", title: "Saving…", detail: "Adding this to Clipstash.")
+        show(symbol: "hourglass", title: "Saving…", detail: "Adding this to Clipstash.", busy: true)
         Task { @MainActor in
             await importSharedItem()
         }
@@ -21,8 +24,11 @@ final class ShareViewController: UIViewController {
 
     private func buildLayout() {
         symbolView.preferredSymbolConfiguration = UIImage.SymbolConfiguration(pointSize: 36, weight: .regular)
-        symbolView.tintColor = Palette.forest
+        symbolView.tintColor = accent
         symbolView.translatesAutoresizingMaskIntoConstraints = false
+
+        spinner.color = accent
+        spinner.hidesWhenStopped = true
 
         titleLabel.font = .systemFont(ofSize: 20, weight: .bold)
         titleLabel.textColor = Palette.ink
@@ -36,9 +42,12 @@ final class ShareViewController: UIViewController {
 
         doneButton.setTitle("Done", for: .normal)
         doneButton.titleLabel?.font = .systemFont(ofSize: 17, weight: .semibold)
+        doneButton.tintColor = accent
         doneButton.addTarget(self, action: #selector(finish), for: .touchUpInside)
+        doneButton.isHidden = true
+        doneButton.isEnabled = false
 
-        let stack = UIStackView(arrangedSubviews: [symbolView, titleLabel, detailLabel, doneButton])
+        let stack = UIStackView(arrangedSubviews: [spinner, symbolView, titleLabel, detailLabel, doneButton])
         stack.axis = .vertical
         stack.spacing = 12
         stack.alignment = .center
@@ -174,19 +183,46 @@ final class ShareViewController: UIViewController {
         }
     }
 
-    private func show(symbol: String, title: String, detail: String) {
-        symbolView.image = UIImage(systemName: symbol)
+    private func show(symbol: String, title: String, detail: String, busy: Bool = false) {
         titleLabel.text = title
         detailLabel.text = detail
+        if busy {
+            symbolView.isHidden = true
+            spinner.color = accent
+            spinner.startAnimating()
+            doneButton.isHidden = true
+            doneButton.isEnabled = false
+        } else {
+            spinner.stopAnimating()
+            symbolView.isHidden = false
+            symbolView.image = UIImage(systemName: symbol)
+            symbolView.tintColor = accent
+            doneButton.isHidden = false
+            doneButton.isEnabled = true
+        }
     }
 
     private func scheduleDismiss() {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
             self?.extensionContext?.completeRequest(returningItems: nil)
         }
     }
 
     @objc private func finish() {
         extensionContext?.completeRequest(returningItems: nil)
+    }
+}
+
+enum SharedAccent {
+    static func color() -> UIColor {
+        let directory = ClipstashLibrary.store.directory
+        let suite = ClipstashLibrary.location.groupID
+        var settings = AppSettings.load(from: directory, suite: suite)
+        if let group = KeychainVault.sharedGroup(),
+           let remote = KeychainVault.loadSettings(group: group),
+           remote.updatedAt > settings.updatedAt {
+            settings = remote
+        }
+        return settings.accent.uiColor
     }
 }

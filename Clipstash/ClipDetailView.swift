@@ -4,6 +4,7 @@ import UIKit
 struct ClipDetailView: View {
     @EnvironmentObject private var library: ClipLibrary
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
     let clip: ClipRecord
     @State private var renaming = false
     @State private var renameText = ""
@@ -93,13 +94,19 @@ struct ClipDetailView: View {
                     .font(.body)
                     .foregroundStyle(AppTheme.ink)
                     .textSelection(.enabled)
-                Button("Copy recognized text") { library.copyText(text) }
-                Button("Save recognized text") { library.saveExtractedText(text) }
-                ForEach(ExtractedContacts.find(in: text), id: \.value) { item in
-                    if let url = item.url {
-                        Link(item.label, destination: url)
-                    } else {
-                        Button(item.label) { library.copyText(item.value) }
+                VStack(spacing: 0) {
+                    detailRow("Copy recognized text", systemImage: "doc.on.doc") { library.copyText(text) }
+                    Divider().overlay(AppTheme.line)
+                    detailRow("Save recognized text", systemImage: "plus.square.on.square") { library.saveExtractedText(text) }
+                    ForEach(ExtractedContacts.find(in: text), id: \.value) { item in
+                        Divider().overlay(AppTheme.line)
+                        if let url = item.url {
+                            Link(destination: url) {
+                                detailLabel(item.label, systemImage: item.symbol)
+                            }
+                        } else {
+                            detailRow(item.label, systemImage: "doc.on.doc") { library.copyText(item.value) }
+                        }
                     }
                 }
             }
@@ -110,39 +117,100 @@ struct ClipDetailView: View {
     }
 
     private var actions: some View {
-        VStack(spacing: 10) {
-            actionButton("Copy", systemImage: "doc.on.doc") { library.copy(clip) }
-            if let code = clip.code, code != clip.text {
-                actionButton("Copy code \(code)", systemImage: "number") { library.copyText(code) }
+        VStack(alignment: .leading, spacing: 16) {
+            Button { library.copy(clip) } label: {
+                HStack {
+                    Image(systemName: "doc.on.doc")
+                    Text("Copy")
+                        .font(.body.weight(.semibold))
+                    Spacer()
+                }
+                .foregroundStyle(library.settings.accent.filledForeground(colorScheme: colorScheme))
+                .padding(14)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .background(Color(uiColor: library.settings.accent.uiColor), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             }
-            if let phone = clip.phone, let url = ClipLinks.call(phone) {
-                Link(destination: url) { actionLabel("Call \(phone)", systemImage: "phone") }
+            .buttonStyle(.plain)
+
+            if !contextualItems.isEmpty {
+                actionCard(contextualItems)
             }
-            if let email = clip.email, let url = ClipLinks.mail(email) {
-                Link(destination: url) { actionLabel("Email \(email)", systemImage: "envelope") }
+
+            actionCard(libraryItems)
+
+            Button(role: .destructive, action: deleteClip) {
+                actionLabel("Delete", systemImage: "trash", destructive: true)
             }
-            if let address = clip.address, let url = ClipLinks.maps(address) {
-                Link(destination: url) { actionLabel("Open in Maps", systemImage: "map") }
-            }
-            if let urlString = clip.url, let url = URL(string: urlString) {
-                Link(destination: url) { actionLabel("Open link", systemImage: "safari") }
-            }
-            actionButton(clip.isPinned ? "Unpin" : "Pin", systemImage: clip.isPinned ? "pin.slash" : "pin") {
+            .buttonStyle(.plain)
+            .padding(.top, 12)
+        }
+    }
+
+    private var contextualItems: [DetailAction] {
+        var items: [DetailAction] = []
+        if let code = clip.code, code != clip.text {
+            items.append(DetailAction(id: "code", title: "Copy code \(code)", symbol: "number") { library.copyText(code) })
+        }
+        if let phone = clip.phone, let url = ClipLinks.call(phone) {
+            items.append(DetailAction(id: "phone", title: "Call \(phone)", symbol: "phone", url: url))
+        }
+        if let email = clip.email, let url = ClipLinks.mail(email) {
+            items.append(DetailAction(id: "email", title: "Email \(email)", symbol: "envelope", url: url))
+        }
+        if let address = clip.address, let url = ClipLinks.maps(address) {
+            items.append(DetailAction(id: "maps", title: "Open in Maps", symbol: "map", url: url))
+        }
+        if let urlString = clip.url, let url = URL(string: urlString) {
+            items.append(DetailAction(id: "link", title: "Open link", symbol: "safari", url: url))
+        }
+        return items
+    }
+
+    private var libraryItems: [DetailAction] {
+        [
+            DetailAction(id: "pin", title: clip.isPinned ? "Unpin" : "Pin", symbol: clip.isPinned ? "pin.slash" : "pin") {
                 library.togglePin(clip)
-            }
-            actionButton("Rename", systemImage: "pencil") {
+            },
+            DetailAction(id: "rename", title: "Rename", symbol: "pencil") {
                 renameText = clip.userTitle ?? ""
                 renaming = true
             }
-            actionButton("Delete", systemImage: "trash", role: .destructive) {
-                if library.settings.askBeforeDeleting {
-                    confirmingDelete = true
+        ]
+    }
+
+    private func actionCard(_ items: [DetailAction]) -> some View {
+        VStack(spacing: 0) {
+            ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                if index > 0 {
+                    Divider().overlay(AppTheme.line)
+                }
+                if let url = item.url {
+                    Link(destination: url) { actionLabel(item.title, systemImage: item.symbol, embedded: true) }
                 } else {
-                    library.delete(clip)
-                    dismiss()
+                    Button(action: item.run) { actionLabel(item.title, systemImage: item.symbol, embedded: true) }
+                        .buttonStyle(.plain)
                 }
             }
         }
+        .background(AppTheme.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+
+    private func deleteClip() {
+        if library.settings.askBeforeDeleting {
+            confirmingDelete = true
+        } else {
+            library.delete(clip)
+            dismiss()
+        }
+    }
+
+    private func detailRow(_ title: String, systemImage: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) { detailLabel(title, systemImage: systemImage) }
+            .buttonStyle(.plain)
+    }
+
+    private func detailLabel(_ title: String, systemImage: String) -> some View {
+        actionLabel(title, systemImage: systemImage, embedded: true)
     }
 
     private var facts: some View {
@@ -168,14 +236,7 @@ struct ClipDetailView: View {
         }
     }
 
-    private func actionButton(_ title: String, systemImage: String, role: ButtonRole? = nil, action: @escaping () -> Void) -> some View {
-        Button(role: role, action: action) {
-            actionLabel(title, systemImage: systemImage, destructive: role == .destructive)
-        }
-        .buttonStyle(.plain)
-    }
-
-    private func actionLabel(_ title: String, systemImage: String, destructive: Bool = false) -> some View {
+    private func actionLabel(_ title: String, systemImage: String, destructive: Bool = false, embedded: Bool = false) -> some View {
         HStack {
             Image(systemName: systemImage)
             Text(title)
@@ -184,7 +245,29 @@ struct ClipDetailView: View {
         }
         .foregroundStyle(destructive ? AppTheme.danger : AppTheme.ink)
         .padding(14)
-        .background(AppTheme.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        .background {
+            if !embedded {
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(AppTheme.card)
+            }
+        }
+    }
+}
+
+private struct DetailAction: Identifiable {
+    var id: String
+    var title: String
+    var symbol: String
+    var url: URL?
+    var run: () -> Void
+
+    init(id: String, title: String, symbol: String, url: URL? = nil, run: @escaping () -> Void = {}) {
+        self.id = id
+        self.title = title
+        self.symbol = symbol
+        self.url = url
+        self.run = run
     }
 }
 
@@ -192,6 +275,14 @@ struct ExtractedContact: Equatable {
     var label: String
     var value: String
     var url: URL?
+
+    var symbol: String {
+        switch url?.scheme?.lowercased() {
+        case "tel": return "phone"
+        case "mailto": return "envelope"
+        default: return "safari"
+        }
+    }
 }
 
 enum ExtractedContacts {

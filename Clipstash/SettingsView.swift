@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 struct SettingsView: View {
     @EnvironmentObject private var library: ClipLibrary
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
     @State private var guidePresented = false
     @State private var shortcutGuide = false
     @State private var confirmingDeleteAll = false
@@ -27,6 +28,7 @@ struct SettingsView: View {
             }
             .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden)
+            .readableColumn()
             .background(AppTheme.background)
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
@@ -109,9 +111,11 @@ struct SettingsView: View {
                                     if library.settings.accent == accent {
                                         Image(systemName: "checkmark")
                                             .font(.caption.weight(.bold))
-                                            .foregroundStyle(AppTheme.background)
+                                            .foregroundStyle(accent.filledForeground(colorScheme: colorScheme))
                                     }
                                 }
+                                .frame(width: 44, height: 44)
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel(accent.title)
@@ -267,6 +271,7 @@ struct SettingsView: View {
 }
 
 private struct ShortcutGuideView: View {
+    @EnvironmentObject private var library: ClipLibrary
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -277,17 +282,14 @@ private struct ShortcutGuideView: View {
                         .foregroundStyle(AppTheme.muted)
                     ForEach(Array(SetupGuide.shortcutRecipe.enumerated()), id: \.offset) { index, step in
                         HStack(alignment: .firstTextBaseline, spacing: 10) {
-                            Text("\(index + 1)")
-                                .font(.caption.weight(.bold))
-                                .foregroundStyle(AppTheme.background)
-                                .frame(width: 22, height: 22)
-                                .background(Color(uiColor: AccentChoice.forest.uiColor), in: Circle())
+                            StepNumber(number: index + 1, accent: library.settings.accent)
                             Text(step)
                                 .foregroundStyle(AppTheme.ink)
                         }
                     }
                 }
                 .padding(20)
+                .readableColumn()
             }
             .background(AppTheme.background)
             .navigationTitle("Save without opening")

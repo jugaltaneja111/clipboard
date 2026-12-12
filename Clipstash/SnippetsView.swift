@@ -10,20 +10,27 @@ struct SnippetsView: View {
     @State private var filling: Snippet?
     @State private var values: [String: String] = [:]
 
+    private var canSave: Bool {
+        !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && !bodyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     var body: some View {
         NavigationStack {
             List {
-                Section("New snippet") {
+                Section(editing == nil ? "New snippet" : "Edit snippet") {
                     TextField("Title", text: $title)
                     TextField("Body. Use {{name}}, {{date}}, {{time}}", text: $bodyText, axis: .vertical)
-                    Button("Save snippet") {
-                        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
-                        guard !trimmed.isEmpty, !bodyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-                        library.saveSnippet(title: trimmed, body: bodyText, id: editing?.id)
-                        title = ""
-                        bodyText = ""
-                        editing = nil
-                        reload()
+                    HStack {
+                        Button(editing == nil ? "Save snippet" : "Save changes") {
+                            save()
+                        }
+                        .disabled(!canSave)
+                        .opacity(canSave ? 1 : 0.4)
+                        if editing != nil {
+                            Spacer()
+                            Button("Cancel") { clearEditor() }
+                        }
                     }
                 }
                 Section("Saved") {
@@ -32,24 +39,52 @@ struct SnippetsView: View {
                             .foregroundStyle(AppTheme.muted)
                     }
                     ForEach(snippets) { snippet in
-                        Button {
-                            values = [:]
-                            filling = snippet
-                        } label: {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(snippet.title).font(.body.weight(.semibold)).foregroundStyle(AppTheme.ink)
-                                Text(snippet.body).font(.caption).foregroundStyle(AppTheme.muted).lineLimit(2)
+                        HStack(spacing: 8) {
+                            Button {
+                                values = [:]
+                                filling = snippet
+                            } label: {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(snippet.title).font(.body.weight(.semibold)).foregroundStyle(AppTheme.ink)
+                                    Text(snippet.body).font(.caption).foregroundStyle(AppTheme.muted).lineLimit(2)
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
                             }
+                            .buttonStyle(.plain)
+                            Button {
+                                beginEdit(snippet)
+                            } label: {
+                                Image(systemName: "pencil")
+                                    .foregroundStyle(Color(uiColor: library.settings.accent.uiColor))
+                                    .frame(width: 44, height: 44)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.borderless)
+                            .accessibilityLabel("Edit \(snippet.title)")
+                        }
+                        .listRowBackground(AppTheme.card)
+                        .swipeActions(edge: .leading) {
+                            Button {
+                                beginEdit(snippet)
+                            } label: {
+                                Label("Edit", systemImage: "pencil")
+                            }
+                            .tint(Color(uiColor: library.settings.accent.uiColor))
                         }
                         .swipeActions {
                             Button(role: .destructive) {
                                 library.deleteSnippet(id: snippet.id)
+                                if editing?.id == snippet.id { clearEditor() }
                                 reload()
                             } label: { Label("Delete", systemImage: "trash") }
                         }
                     }
                 }
             }
+            .listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
+            .readableColumn()
+            .background(AppTheme.background)
             .navigationTitle("Snippets")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
@@ -61,6 +96,26 @@ struct SnippetsView: View {
                 }
             }
         }
+    }
+
+    private func save() {
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard canSave else { return }
+        library.saveSnippet(title: trimmed, body: bodyText, id: editing?.id)
+        clearEditor()
+        reload()
+    }
+
+    private func beginEdit(_ snippet: Snippet) {
+        editing = snippet
+        title = snippet.title
+        bodyText = snippet.body
+    }
+
+    private func clearEditor() {
+        title = ""
+        bodyText = ""
+        editing = nil
     }
 
     private func reload() { snippets = library.store.snippets() }
@@ -88,6 +143,9 @@ private struct SnippetFillView: View {
                         .textSelection(.enabled)
                 }
             }
+            .scrollContentBackground(.hidden)
+            .readableColumn()
+            .background(AppTheme.background)
             .navigationTitle(snippet.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

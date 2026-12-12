@@ -39,6 +39,7 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
     private var fillValues: [String: String] = [:]
     private var snippetPreviewing = false
     private let spaceButton = UIButton(type: .system)
+    private let snippetsButton = UIButton(type: .system)
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -55,6 +56,12 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
         layoutChrome()
         updateSearchVisibility()
         applyChrome()
+    }
+
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        guard previousTraitCollection?.verticalSizeClass != traitCollection.verticalSizeClass else { return }
+        updateSearchVisibility()
     }
 
     override func viewWillAppear(_ animated: Bool) {
@@ -111,7 +118,6 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
         searchButton.addTarget(self, action: #selector(toggleSearch), for: .touchUpInside)
         searchButton.widthAnchor.constraint(equalToConstant: 44).isActive = true
 
-        let snippetsButton = UIButton(type: .system)
         snippetsButton.setImage(UIImage(systemName: "text.badge.plus"), for: .normal)
         snippetsButton.tintColor = Palette.forest
         snippetsButton.accessibilityLabel = "Snippets"
@@ -220,7 +226,7 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
         var config = UIButton.Configuration.plain()
         config.title = title
         config.baseForegroundColor = Palette.ink
-        config.contentInsets = NSDirectionalEdgeInsets(top: 4, leading: 2, bottom: 4, trailing: 2)
+        config.contentInsets = NSDirectionalEdgeInsets(top: 2, leading: 2, bottom: 2, trailing: 2)
         config.background.backgroundColor = Palette.card
         config.background.cornerRadius = 6
         config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
@@ -229,8 +235,16 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
             return outgoing
         }
         button.configuration = config
-        button.heightAnchor.constraint(equalToConstant: view.bounds.height < 240 ? 26 : 32).isActive = true
-        button.addAction(UIAction { _ in action() }, for: .touchUpInside)
+        button.configurationUpdateHandler = { button in
+            var updated = button.configuration
+            updated?.background.backgroundColor = button.isHighlighted ? Palette.line : Palette.card
+            button.configuration = updated
+        }
+        button.heightAnchor.constraint(equalToConstant: usesCompactKeyboard ? 28 : 44).isActive = true
+        button.addAction(UIAction { [weak self] _ in
+            self?.tapFeedback()
+            action()
+        }, for: .touchUpInside)
         return button
     }
 
@@ -349,13 +363,15 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
 
     private func updateSearchVisibility() {
         let typing = searching
-        let landscape = view.bounds.width > view.bounds.height && view.bounds.height < 420
+        let compact = usesCompactKeyboard
         queryHeight?.constant = typing ? 28 : 0
-        keysHeight?.constant = typing ? (landscape ? 132 : 168) : 0
+        keysHeight?.constant = typing ? (compact ? 132 : 196) : 0
         queryRow.isHidden = !typing
         keysPanel.isHidden = !typing
-        searchButton.tintColor = searching ? Palette.copper : Palette.forest
-        keyboardHeight?.constant = landscape ? 230 : (typing ? 390 : 300)
+        spaceButton.isHidden = typing
+        searchButton.tintColor = searching ? Palette.copper : settings.accent.uiColor
+        keyboardHeight?.constant = compact ? 230 : (typing ? 418 : 300)
+        if typing { rebuildKeys() }
         updateQueryLabel()
         refreshQueueBanner()
     }
@@ -420,7 +436,6 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
             ? SnippetTemplate.expand(body: snippet.body, values: [:], now: Date())
             : fillFields[0]
         updateSearchVisibility()
-        rebuildKeys()
         reloadList()
     }
 
@@ -446,15 +461,28 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
         fillIndex += 1
         if fillIndex >= fillFields.count {
             snippetPreviewing = true
-            queryLabel.text = SnippetTemplate.expand(body: snippet.body, values: fillValues, now: Date())
             rebuildKeys()
-        } else {
-            queryLabel.text = fillFields[fillIndex]
-            updateQueryLabel()
         }
+        updateQueryLabel()
+    }
+
+    private var usesCompactKeyboard: Bool {
+        traitCollection.verticalSizeClass == .compact
     }
 
     private func updateQueryLabel() {
+        if let snippet = fillingSnippet {
+            if snippetPreviewing {
+                queryLabel.text = SnippetTemplate.expand(body: snippet.body, values: fillValues, now: Date())
+                queryLabel.textColor = Palette.ink
+                return
+            }
+            if fillFields.indices.contains(fillIndex) {
+                queryLabel.text = query.isEmpty ? fillFields[fillIndex] : query
+                queryLabel.textColor = query.isEmpty ? Palette.muted : Palette.ink
+                return
+            }
+        }
         queryLabel.text = query.isEmpty ? "Type to search" : query
         queryLabel.textColor = query.isEmpty ? Palette.muted : Palette.ink
     }
@@ -591,6 +619,7 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
         view.tintColor = accent
         globeButton.tintColor = accent
         searchButton.tintColor = searching ? Palette.copper : accent
+        snippetsButton.tintColor = accent
         spaceButton.tintColor = Palette.ink
         view.backgroundColor = Palette.background
     }
@@ -608,6 +637,7 @@ private final class KeyboardClipCell: UITableViewCell {
     private let titleLabel = UILabel()
     private let detailLabel = UILabel()
     private let pinView = UIImageView()
+    private let timeLabel = UILabel()
 
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
@@ -633,11 +663,21 @@ private final class KeyboardClipCell: UITableViewCell {
 
         pinView.image = UIImage(systemName: "pin.fill")
         pinView.tintColor = Palette.copper
-        pinView.translatesAutoresizingMaskIntoConstraints = false
+        pinView.setContentHuggingPriority(.required, for: .horizontal)
+
+        timeLabel.font = .systemFont(ofSize: 11)
+        timeLabel.textColor = Palette.muted
+        timeLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+
+        let meta = UIStackView(arrangedSubviews: [pinView, timeLabel])
+        meta.axis = .horizontal
+        meta.alignment = .center
+        meta.spacing = 6
+        meta.translatesAutoresizingMaskIntoConstraints = false
 
         contentView.addSubview(iconBackground)
         contentView.addSubview(labels)
-        contentView.addSubview(pinView)
+        contentView.addSubview(meta)
         NSLayoutConstraint.activate([
             iconBackground.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 12),
             iconBackground.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
@@ -648,10 +688,10 @@ private final class KeyboardClipCell: UITableViewCell {
             iconView.widthAnchor.constraint(equalToConstant: 18),
             iconView.heightAnchor.constraint(equalToConstant: 18),
             labels.leadingAnchor.constraint(equalTo: iconBackground.trailingAnchor, constant: 10),
-            labels.trailingAnchor.constraint(lessThanOrEqualTo: pinView.leadingAnchor, constant: -8),
+            labels.trailingAnchor.constraint(lessThanOrEqualTo: meta.leadingAnchor, constant: -8),
             labels.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
-            pinView.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -12),
-            pinView.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
+            meta.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -12),
+            meta.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
             pinView.widthAnchor.constraint(equalToConstant: 14)
         ])
     }
@@ -668,7 +708,9 @@ private final class KeyboardClipCell: UITableViewCell {
         iconView.tintColor = tint
         iconView.image = UIImage(systemName: clip.category.symbolName)
         pinView.isHidden = !clip.isPinned
-        accessibilityLabel = "\(clip.category.label), \(clip.displayTitle)"
+        timeLabel.isHidden = false
+        timeLabel.text = ClipTime.short(clip.createdAt)
+        accessibilityLabel = "\(clip.category.label), \(clip.displayTitle), \(ClipTime.short(clip.createdAt))"
     }
 
     func configureSnippet(title: String, detail: String) {
@@ -679,6 +721,7 @@ private final class KeyboardClipCell: UITableViewCell {
         iconView.tintColor = Palette.forest
         iconView.image = UIImage(systemName: "text.badge.plus")
         pinView.isHidden = true
+        timeLabel.isHidden = true
         accessibilityLabel = "Snippet, \(title)"
     }
 }

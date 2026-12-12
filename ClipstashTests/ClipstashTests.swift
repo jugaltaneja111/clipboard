@@ -817,3 +817,33 @@ final class ImportAndProfileTests: XCTestCase {
         XCTAssertEqual(draft?.suggestedTitle, "Pricing")
     }
 }
+
+final class AccentAndToastTests: XCTestCase {
+    func testFilledAccentTextMeetsContrastInLightAndDark() {
+        for accent in AccentChoice.allCases {
+            for isDark in [false, true] {
+                let fill = accent.rgb(isDark: isDark)
+                let text = AccentInk.foreground(on: fill)
+                XCTAssertGreaterThanOrEqual(
+                    AccentInk.contrastRatio(fill, text),
+                    4.5,
+                    "\(accent.title) \(isDark ? "dark" : "light") chip text"
+                )
+            }
+        }
+        XCTAssertTrue(AccentInk.prefersLightText(on: AccentChoice.forest.lightRGB))
+        XCTAssertFalse(AccentInk.prefersLightText(on: AccentChoice.forest.darkRGB))
+        XCTAssertTrue(AccentInk.prefersLightText(on: AccentChoice.gold.lightRGB))
+        XCTAssertFalse(AccentInk.prefersLightText(on: AccentChoice.gold.darkRGB))
+    }
+
+    func testCopyToastIncludesAShortTitle() {
+        XCTAssertEqual(CopyToast.message(for: "Grocery list"), "Copied — Grocery list")
+        XCTAssertEqual(CopyToast.message(for: "  "), "Copied")
+        let long = String(repeating: "a", count: 40)
+        let toast = CopyToast.message(for: long)
+        XCTAssertTrue(toast.hasPrefix("Copied — "))
+        XCTAssertTrue(toast.hasSuffix("…"))
+        XCTAssertLessThanOrEqual(toast.count, "Copied — ".count + 32)
+    }
+}
